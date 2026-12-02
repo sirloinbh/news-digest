@@ -6,14 +6,14 @@ A personal service that gathers developer community hot topics, new job postings
 
 Node.js **24.21.0**, npm **11.19.0**. The common rules come from the central repo [sirloinbh/project-standards](https://github.com/sirloinbh/project-standards), and the centrally managed files in this repo change only through sync PRs.
 
-| Command | What it does |
-|---|---|
-| `npm ci` | Install dependencies (`.npmrc` blocks install scripts) |
-| `npm run check` | Format, lint, contract copy, skill copy, types, tests, build |
-| `npm run standards:check` | Check the centrally managed files and the registry values |
-| `npm run test:e2e` | Playwright browser checks (needs a test DB) |
-| `npm run db:migrate` | Apply DB migrations |
-| `npm run openapi` | Regenerate `docs/openapi.json` after changing the API |
+| Command                   | What it does                                                 |
+| ------------------------- | ------------------------------------------------------------ |
+| `npm ci`                  | Install dependencies (`.npmrc` blocks install scripts)       |
+| `npm run check`           | Format, lint, contract copy, skill copy, types, tests, build |
+| `npm run standards:check` | Check the centrally managed files and the registry values    |
+| `npm run test:e2e`        | Playwright browser checks (needs a test DB)                  |
+| `npm run db:migrate`      | Apply DB migrations                                          |
+| `npm run openapi`         | Regenerate `docs/openapi.json` after changing the API        |
 
 ## Run
 
@@ -26,13 +26,13 @@ Open http://localhost:8114 . Data is stored in the `news-data` volume. `docker c
 
 ## Ports (central registry slot 14)
 
-| Use | Port |
-|---|---|
-| Web (Docker) | 8114 |
-| API | 3114 |
-| Vite dev server | 5214 |
-| DB (host) | 15414 |
-| e2e API / web | 3214 / 5314 |
+| Use             | Port        |
+| --------------- | ----------- |
+| Web (Docker)    | 8114        |
+| API             | 3114        |
+| Vite dev server | 5214        |
+| DB (host)       | 15414       |
+| e2e API / web   | 3214 / 5314 |
 
 ## Repo layout
 

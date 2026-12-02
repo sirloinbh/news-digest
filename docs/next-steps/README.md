@@ -11,9 +11,9 @@ Last updated: **YYYY-MM-DD (Asia/Seoul)**. This file is used as `docs/next-steps
 
 ## Top priority
 
-| Order | Item | Current state | Next action and prerequisites |
-|---|---|---|---|
-| 1 | [#number Title](https://github.com/sirloinbh/news-digest/issues/number) | Facts confirmed | What to do and what is being waited on |
+| Order | Item                                                                    | Current state   | Next action and prerequisites          |
+| ----- | ----------------------------------------------------------------------- | --------------- | -------------------------------------- |
+| 1     | [#number Title](https://github.com/sirloinbh/news-digest/issues/number) | Facts confirmed | What to do and what is being waited on |
 
 ## What the user needs to do
 
@@ -25,7 +25,7 @@ Last updated: **YYYY-MM-DD (Asia/Seoul)**. This file is used as `docs/next-steps
 
 ## Operating state
 
-| Item | Value checked | Date checked |
-|---|---|---|
-| Deployed commit | `/opt/news-digest/.deployed` | YYYY-MM-DD |
-| Last DB dump | `/var/backups/news/` | YYYY-MM-DD |
+| Item            | Value checked                | Date checked |
+| --------------- | ---------------------------- | ------------ |
+| Deployed commit | `/opt/news-digest/.deployed` | YYYY-MM-DD   |
+| Last DB dump    | `/var/backups/news/`         | YYYY-MM-DD   |
