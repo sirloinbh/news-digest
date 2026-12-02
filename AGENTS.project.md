@@ -23,3 +23,21 @@ This file holds rules that apply only to news-digest. The common instructions ar
 - Unit tests: `npm test`. The backend uses node:test (`backend/test`), and the UI uses Vitest and Testing Library (`frontend/src/*.test.tsx`).
 - Browser checks: `npm run test:e2e`. Point `E2E_DATABASE_URL` (or `TEST_DATABASE_URL` if it is not set) at a test DB prepared with `db:migrate`. It uses API port 3214 and web port 5314, and never points at a personal DB.
 - If the app has `shared/contract.ts` (opt-in, ADR-0026): edit it, then run `npm run contract:sync`. Do not edit the copy `backend/src/contract.ts` directly; the frontend imports `shared/contract.ts` itself.
+
+## Sources and terms rules
+
+- **Official APIs and RSS only.** Do not scrape a site whose terms forbid it. Before an adapter is built, its source's terms, rate limits and attribution rules are recorded in `docs/sources.md` (card #2). An adapter without a recorded entry does not merge.
+- **Store and show titles, links and short summaries only.** Never store or display a full article body. Keep the source name and the original link on every item and link back to it.
+- Respect each source's rate limit and cache headers (`ETag`, `Last-Modified`); one source failing must not stop the others.
+- Source keys (Reddit, Saramin, Work24, DART, the security-alert read credential) are user steps (#11, #15, #23). They are read from the environment only and never committed or logged. Build adapters against recorded fixtures; CI makes no network calls.
+- Cross-app sources: mock-trading already collects stock news. Whether news-digest reuses or takes over that collection is decided in #27 before any economy collector is built.
+
+## Budgets
+
+- Korean summaries and translations go through shared-ai with the service token, inside a daily budget set in configuration (card #5). When the budget is spent, items show their original title and link without a summary; collection continues.
+- Summarize only top-ranked items, and never the same normalized URL twice.
+- Fetch schedules run on the job runner (`features.jobs`); each source has its own interval and a retry limit.
+
+## Privacy
+
+- One user (the owner). Sign-in is the shared owner-only sign-in. Security-alert data from the owner's repos is shown only to the signed-in owner.
