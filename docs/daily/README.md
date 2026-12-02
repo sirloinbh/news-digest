@@ -27,8 +27,8 @@ Asia/Seoul time. This is the state at the time this record was written; check Gi
 
 ## Done
 
-| Issue | PR | Description | Verification | Status |
-|---|---|---|---|---|
+| Issue   | PR      | Description      | Verification             | Status                                     |
+| ------- | ------- | ---------------- | ------------------------ | ------------------------------------------ |
 | #number | #number | One-line summary | Commands run and results | PR created / CI passed / merged / deployed |
 
 ## Problems found

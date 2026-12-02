@@ -47,6 +47,9 @@
     "@lhci/cli": "0.16.1",
     "concurrently": "9.2.5"
   },
+  "overrides": {
+    "playwright-core": "1.63.0"
+  },
   "engines": {
     "node": "24.21.0",
     "npm": "11.19.0"
