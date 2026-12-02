@@ -2,15 +2,15 @@
 
 ## Backup types
 
-| Type | Time (Seoul) | Location | Retention |
-|---|---|---|---|
-| Lightsail automatic snapshot | Daily 03:00 | AWS (whole server) | Latest 7 |
-| DB dump | Daily 03:30 (`news-backup.timer`) | Server `/var/backups/news/news-<date>.sql.gz` and a row-count file `.counts` | 14 days |
-| Pre-deploy DB dump | Every deploy | Same folder, name ends in `-predeploy` | 14 days |
-| Off-server copy | Every dump | S3 `s3://<bucket>/news-digest/` (when the server `.env` has a bucket) | 30 days (bucket lifecycle) |
-| `audit_log` rows ([audit-log.md](../audit-log.md)) | Deleted by the daily DB dump, after the dump | App DB | 365 days in the DB, then 14 more in the dumps |
-| Restore check | Every Sunday 04:30 (`news-restore-check.timer`) | Restores the latest dump into a temporary DB and compares row counts | Log only |
-| Local DB backup | When needed | PC `backups/` (excluded from git) | Managed by the user |
+| Type                                               | Time (Seoul)                                    | Location                                                                     | Retention                                     |
+| -------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------- |
+| Lightsail automatic snapshot                       | Daily 03:00                                     | AWS (whole server)                                                           | Latest 7                                      |
+| DB dump                                            | Daily 03:30 (`news-backup.timer`)               | Server `/var/backups/news/news-<date>.sql.gz` and a row-count file `.counts` | 14 days                                       |
+| Pre-deploy DB dump                                 | Every deploy                                    | Same folder, name ends in `-predeploy`                                       | 14 days                                       |
+| Off-server copy                                    | Every dump                                      | S3 `s3://<bucket>/news-digest/` (when the server `.env` has a bucket)        | 30 days (bucket lifecycle)                    |
+| `audit_log` rows ([audit-log.md](../audit-log.md)) | Deleted by the daily DB dump, after the dump    | App DB                                                                       | 365 days in the DB, then 14 more in the dumps |
+| Restore check                                      | Every Sunday 04:30 (`news-restore-check.timer`) | Restores the latest dump into a temporary DB and compares row counts         | Log only                                      |
+| Local DB backup                                    | When needed                                     | PC `backups/` (excluded from git)                                            | Managed by the user                           |
 
 - One-time setup: `sudo bash /opt/news-digest/deploy/install-backup.sh` (installs 2 timers. If an old cron dump exists, it is replaced by the timer)
 - Run history: `journalctl -u news-backup`, `journalctl -u news-restore-check`
@@ -25,11 +25,11 @@ The S3 bucket and the upload-only key are created by shared-aws-infrastructure. 
 
 If you put the keys below in the server's shared file `/opt/project-standards/.env`, every app's backups are uploaded from the next dump on (ADR-0010). A value in an app `.env` is used only when it is missing from the shared file. Enter values only on the server and never leave them in chat or documents.
 
-| Key | Value |
-|---|---|
-| `BACKUP_S3_BUCKET` | Bucket name (output value of shared-aws-infrastructure) |
-| `BACKUP_S3_REGION` | `ap-northeast-2` if left empty |
-| `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY` | Upload-only key (secret values) |
+| Key                                                        | Value                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------- |
+| `BACKUP_S3_BUCKET`                                         | Bucket name (output value of shared-aws-infrastructure) |
+| `BACKUP_S3_REGION`                                         | `ap-northeast-2` if left empty                          |
+| `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY` | Upload-only key (secret values)                         |
 
 The upload uses `curl --aws-sigv4` on the server, and the key is passed through standard input, not the command line. If the key is missing or the upload fails, the local dump is kept and only the timer is marked as failed. Deployment is not stopped.
 

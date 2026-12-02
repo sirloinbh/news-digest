@@ -20,7 +20,12 @@ function Overview() {
   return (
     <section aria-labelledby="overview-title" className="flex flex-col gap-2">
       <h1 id="overview-title">Overview</h1>
-      <p className="text-body text-muted-foreground">A personal service that gathers developer community hot topics, new job postings, security news (including vulnerabilities found in my projects) and economy and stock topics in one place. Official APIs and RSS only; it shows titles, links and short summaries. There is one user (me); sign-in is the shared owner-only sign-in.</p>
+      <p className="text-body text-muted-foreground">
+        A personal service that gathers developer community hot topics, new job postings, security
+        news (including vulnerabilities found in my projects) and economy and stock topics in one
+        place. Official APIs and RSS only; it shows titles, links and short summaries. There is one
+        user (me); sign-in is the shared owner-only sign-in.
+      </p>
       <p role="status" className="text-caption">
         {healthText(health)}
       </p>
