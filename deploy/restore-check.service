@@ -1,0 +1,14 @@
+# Managed file. Edit it in sirloinbh/project-standards templates/deploy/deploy/
+[Unit]
+Description=News Digest weekly restore check of the newest database dump
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=docker
+WorkingDirectory=/opt/news-digest
+ExecStart=/bin/bash -c 'cp /opt/news-digest/deploy/backup.sh /tmp/news-restore-check.sh && exec /bin/bash /tmp/news-restore-check.sh verify'
+TimeoutStartSec=30min
+Nice=10

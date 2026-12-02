@@ -1,0 +1,15 @@
+# Managed file. Edit it in sirloinbh/project-standards templates/deploy/deploy/
+[Unit]
+Description=News Digest pull-based deployment of origin/main
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=docker
+WorkingDirectory=/opt/news-digest
+# Copied first: the deploy checks out a new commit while this script runs.
+ExecStart=/bin/bash -c 'cp /opt/news-digest/deploy/autodeploy.sh /tmp/news-autodeploy.sh && exec /bin/bash /tmp/news-autodeploy.sh'
+TimeoutStartSec=45min
+Nice=10
