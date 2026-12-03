@@ -270,9 +270,11 @@ async function ownDatabase(t: TestContext) {
     }
     await admin.end();
   });
-  await pool.query(
-    readFileSync(join(import.meta.dirname, '../../database/migrations/003_articles.sql'), 'utf8'),
-  );
+  for (const file of ['003_articles.sql', '004_stories.sql']) {
+    await pool.query(
+      readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
+    );
+  }
   return pool;
 }
 
