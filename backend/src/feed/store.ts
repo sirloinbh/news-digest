@@ -109,7 +109,7 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
        LEFT JOIN story_summaries m ON m.story_id = s.id
        LEFT JOIN story_state st ON st.story_id = s.id
       WHERE ${where.join(' AND ')}
-      ORDER BY (${heldTest}) DESC,
+      ORDER BY (CASE WHEN ${heldTest} THEN 1 ELSE 0 END) DESC,
                s.hot_score * (CASE WHEN ${stackTest} THEN ${STACK_BOOST} ELSE 1 END) DESC,
                s.published_at DESC NULLS LAST, s.id
       LIMIT ${limit} OFFSET ${offset}`,
