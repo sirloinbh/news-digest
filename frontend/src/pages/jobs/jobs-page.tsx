@@ -1,0 +1,226 @@
+import { type FormEvent, useState } from 'react';
+
+import { BusyButton } from '../../components/busy-button/busy-button';
+import { ExternalLink } from '../../components/external-link/external-link';
+import { List, ListItem } from '../../components/list/list';
+import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { Badge } from '../../components/ui/badge';
+import { EmptyState } from '../../components/ui/empty-state';
+import { Input } from '../../components/ui/input';
+import { Label } from '../../components/ui/label';
+import { Notice } from '../../components/ui/notice';
+import { SegmentedControl } from '../../components/ui/segmented-control';
+import { apiKey, useApiMutation, useApiQuery } from '../../lib/query';
+import { useNotice } from '../../lib/use-notice';
+
+export type JobFilters = {
+  keywords: string[];
+  region: string | null;
+  experienceYears: number | null;
+};
+export type JobPosting = {
+  id: number;
+  source: string;
+  url: string;
+  title: string;
+  company: string;
+  location: string | null;
+  experience: string | null;
+  deadline: string | null;
+  firstSeenAt: string;
+  closedAt: string | null;
+  isNew: boolean;
+  tags: string[];
+  /** 0 to 100 against my skills, or null before the first match run. */
+  matchScore: number | null;
+  matchSkills: string[];
+};
+
+const FILTERS_PATH = '/api/job-filters';
+const POSTINGS_PATH = '/api/job-postings';
+
+function FilterForm({ filters }: { filters: JobFilters }) {
+  const { notice, status, error, clear } = useNotice();
+  const [keywords, setKeywords] = useState(filters.keywords.join(', '));
+  const [region, setRegion] = useState(filters.region ?? '');
+  const [years, setYears] = useState(
+    filters.experienceYears === null ? '' : String(filters.experienceYears),
+  );
+  const save = useApiMutation<JobFilters, JobFilters>(
+    (body) => ({ path: FILTERS_PATH, method: 'PUT', body }),
+    {
+      invalidate: [apiKey(FILTERS_PATH)],
+      onSuccess: () => status('Filters saved. The next daily collection uses them.'),
+      onError: error,
+    },
+  );
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    clear();
+    const parsedYears = years.trim() === '' ? null : Number(years);
+    if (
+      parsedYears !== null &&
+      (!Number.isInteger(parsedYears) || parsedYears < 0 || parsedYears > 40)
+    ) {
+      error('Years of experience must be a whole number from 0 to 40');
+      return;
+    }
+    save.mutate({
+      keywords: keywords
+        .split(',')
+        .map((word) => word.trim())
+        .filter(Boolean),
+      region: region.trim() === '' ? null : region.trim(),
+      experienceYears: parsedYears,
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3" aria-label="Job filters">
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="job-keywords">Keywords (up to 5, separated by commas)</Label>
+        <Input
+          id="job-keywords"
+          value={keywords}
+          onChange={(event) => setKeywords(event.target.value)}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="job-region">Region contains</Label>
+          <Input
+            id="job-region"
+            value={region}
+            onChange={(event) => setRegion(event.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="job-years">My years of experience</Label>
+          <Input
+            id="job-years"
+            inputMode="numeric"
+            value={years}
+            onChange={(event) => setYears(event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <BusyButton type="submit" busy={save.isPending} busyLabel="Saving">
+          Save filters
+        </BusyButton>
+      </div>
+      <Notice notice={notice} />
+    </form>
+  );
+}
+
+const HIGH_MATCH = 70;
+
+function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'match' }) {
+  const postings = useApiQuery<{ postings: JobPosting[] }>(
+    apiKey(POSTINGS_PATH, state, sort),
+    `${POSTINGS_PATH}?state=${state}&sort=${sort}`,
+  );
+  if (postings.isPending) return <LoadingRegion label="Loading postings" />;
+  if (postings.isError)
+    return <LoadFailed message={postings.error.message} onRetry={() => void postings.refetch()} />;
+  if (postings.data.postings.length === 0) {
+    return (
+      <EmptyState
+        title={state === 'open' ? 'No open postings yet' : 'No closed postings'}
+        description={
+          state === 'open' ? 'Set keywords above. Postings are collected once a day.' : undefined
+        }
+      />
+    );
+  }
+  return (
+    <List aria-label={state === 'open' ? 'Open postings' : 'Closed postings'}>
+      {postings.data.postings.map((posting) => (
+        <ListItem key={posting.id} className="flex-wrap items-start py-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <ExternalLink href={posting.url}>{posting.title}</ExternalLink>
+            <p className="text-caption text-muted-foreground">
+              {[posting.company, posting.location, posting.experience].filter(Boolean).join(' · ')}
+            </p>
+            <p className="text-caption text-muted-foreground">
+              {posting.source}
+              {posting.deadline ? ` · Deadline ${posting.deadline}` : ' · No fixed deadline'}
+            </p>
+            {posting.tags.length > 0 && (
+              <ul aria-label="Stack" className="flex flex-wrap gap-1">
+                {posting.tags.map((tag) => (
+                  <li key={tag}>
+                    <Badge variant="outline">{tag}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {posting.matchScore !== null && !posting.closedAt && (
+            <Badge
+              variant={posting.matchScore >= HIGH_MATCH ? 'success' : 'outline'}
+              title={
+                posting.matchSkills.length > 0
+                  ? `Matches your skills: ${posting.matchSkills.join(', ')}`
+                  : 'No skill of yours is named in this posting'
+              }
+            >
+              Match {posting.matchScore}
+            </Badge>
+          )}
+          {posting.closedAt ? (
+            <Badge variant="secondary">Closed</Badge>
+          ) : posting.isNew ? (
+            <Badge variant="success">New</Badge>
+          ) : null}
+        </ListItem>
+      ))}
+    </List>
+  );
+}
+
+export function JobsPage() {
+  const filters = useApiQuery<JobFilters>(apiKey(FILTERS_PATH), FILTERS_PATH);
+  const [state, setState] = useState<'open' | 'closed'>('open');
+  const [sort, setSort] = useState<'new' | 'match'>('new');
+  return (
+    <section aria-labelledby="jobs-title" className="flex flex-col gap-4">
+      <h1 id="jobs-title">Jobs</h1>
+      <p className="text-body text-muted-foreground">
+        New developer postings from Saramin and Work24 (collected with your filters) and remote or
+        Korea posts from the monthly Hacker News hiring thread. Postings that are no longer listed
+        or whose deadline has passed are marked closed.
+      </p>
+      {filters.isPending && <LoadingRegion label="Loading filters" shape="card" />}
+      {filters.isError && (
+        <LoadFailed message={filters.error.message} onRetry={() => void filters.refetch()} />
+      )}
+      {filters.data && <FilterForm filters={filters.data} />}
+      <SegmentedControl
+        label="Postings"
+        value={state}
+        onValueChange={setState}
+        options={[
+          { value: 'open', label: 'Open' },
+          { value: 'closed', label: 'Closed' },
+        ]}
+      />
+      <SegmentedControl
+        label="Order"
+        value={sort}
+        onValueChange={setSort}
+        options={[
+          { value: 'new', label: 'Newest' },
+          { value: 'match', label: 'Best match' },
+        ]}
+      />
+      <Postings state={state} sort={sort} />
+      <p className="text-caption text-muted-foreground">
+        Powered by Saramin and Work24; Hacker News comments are shown as their first line. Each
+        posting links to its source.
+      </p>
+    </section>
+  );
+}

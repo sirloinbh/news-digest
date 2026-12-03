@@ -1,0 +1,117 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+
+import { type Advisory, type News, SecurityPage } from './security-page';
+
+const advisory = (over: Partial<Advisory>): Advisory => ({
+  id: 1,
+  source: 'GitHub Advisory Database',
+  advisoryId: 'GHSA-1',
+  cveId: 'CVE-2026-0001',
+  title: 'Prototype pollution in left-pad',
+  severity: 'critical',
+  cvss: 9.8,
+  url: 'https://github.com/advisories/GHSA-1',
+  publishedAt: '2026-12-01T00:00:00Z',
+  packages: [{ ecosystem: 'npm', name: 'left-pad', range: '< 1.3.1', fixed: '1.3.1' }],
+  exploited: true,
+  affects: [],
+  ...over,
+});
+const news = (over: Partial<News>): News => ({
+  id: 1,
+  source: 'The Hacker News',
+  title: 'Flaw CVE-2026-7777 exploited',
+  url: 'https://news.example/1',
+  publishedAt: null,
+  cveIds: ['CVE-2026-7777'],
+  ...over,
+});
+
+function renderPage(handler: (url: string) => unknown) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      calls.push(url);
+      return Promise.resolve(new Response(JSON.stringify(handler(url)), { status: 200 }));
+    }),
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <SecurityPage />
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+test('shows advisories with severity, the exploited mark and the fix, and the news with CVE ids', async () => {
+  renderPage((url) =>
+    url.includes('/news')
+      ? { news: [news({})] }
+      : url.includes('/dependencies')
+        ? {
+            repos: [
+              {
+                repo: 'sirloinbh/workout-memo',
+                findings: [
+                  {
+                    package: 'left-pad',
+                    version: '1.3.0',
+                    dev: false,
+                    osvId: 'GHSA-1',
+                    summary: 'Prototype pollution',
+                    severity: 'high',
+                    cveId: 'CVE-2026-0001',
+                    url: 'https://osv.dev/vulnerability/GHSA-1',
+                  },
+                ],
+              },
+            ],
+          }
+        : {
+            advisories: [
+              advisory({ affects: ['sirloinbh/workout-memo'] }),
+              advisory({
+                id: 2,
+                title: 'Odd one',
+                severity: 'unknown',
+                cvss: null,
+                exploited: false,
+                cveId: null,
+                packages: [],
+              }),
+            ],
+          },
+  );
+  expect(await screen.findByText('Prototype pollution in left-pad')).toBeInTheDocument();
+  expect(screen.getByText('critical 9.8')).toBeInTheDocument();
+  expect(screen.getByText('Exploited')).toBeInTheDocument();
+  expect(screen.getByText(/left-pad \(fixed in 1\.3\.1\)/)).toBeInTheDocument();
+  expect(screen.getByText('Severity unknown')).toBeInTheDocument();
+  expect(screen.getByText('Affects workout-memo')).toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: /left-pad 1.3.0/ })).toBeInTheDocument();
+  expect(screen.getByText(/CVE-2026-0001 · Prototype pollution/)).toBeInTheDocument();
+  expect(await screen.findByText('Flaw CVE-2026-7777 exploited')).toBeInTheDocument();
+  expect(screen.getByText('CVE-2026-7777')).toBeInTheDocument();
+});
+
+test('the severity filter asks the server for one level', async () => {
+  const calls = renderPage((url) =>
+    url.includes('/news')
+      ? { news: [] }
+      : url.includes('/dependencies')
+        ? { repos: [] }
+        : { advisories: [] },
+  );
+  expect(await screen.findByText('No advisories yet')).toBeInTheDocument();
+  expect(await screen.findByText('No security news yet')).toBeInTheDocument();
+  expect(await screen.findByText('No known vulnerabilities in my repos')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'High' }));
+  await waitFor(() => expect(calls.some((url) => url.includes('severity=high'))).toBe(true));
+});

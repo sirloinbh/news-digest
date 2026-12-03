@@ -1,6 +1,8 @@
 // The API's operation table (project-standards #679). The document is built by the managed standard/openapi.ts
 // from Zod schemas (z.toJSONSchema), so this file holds only what is specific to the app. `npm run openapi -w backend`
 // writes docs/openapi.json; a test fails when it is out of date or when the table and the routes differ.
+import { filtersSchema, postingsQuery } from './jobs-postings/routes.js';
+import { advisoriesQuery } from './security-feeds/routes.js';
 import { buildOpenApi, type Operation } from './standard/openapi.js';
 
 // Every registered route must appear here exactly once (checked in test/openapi.test.ts). Add a request schema with
@@ -12,6 +14,33 @@ export const operations: Record<string, Operation> = {
     public: true,
   },
   'GET /api/me': { summary: 'Show the signed-in user', status: [200, 401, 503] },
+  'GET /api/job-postings': {
+    summary:
+      'List open or closed job postings, newest first or best match first (at most 200), with the match score',
+    query: postingsQuery,
+    status: [200, 400],
+  },
+  'GET /api/job-filters': { summary: 'Get the job posting filters', status: [200] },
+  'PUT /api/job-filters': {
+    summary: 'Replace the job posting filters (keywords, region, years of experience)',
+    body: ['JobFilters', filtersSchema],
+    status: [200, 400],
+  },
+  'GET /api/security/advisories': {
+    summary:
+      'List security advisories, newest first (at most 200), with severity and whether the CVE is exploited',
+    query: advisoriesQuery,
+    status: [200, 400],
+  },
+  'GET /api/security/dependencies': {
+    summary:
+      'List the open vulnerabilities in the installed npm packages of my repos, by repo, most severe first',
+    status: [200],
+  },
+  'GET /api/security/news': {
+    summary: 'List the newest security news articles (at most 100)',
+    status: [200],
+  },
   'GET /api/jobs/status': {
     summary: 'Get the background job queues, recent and failed jobs, and schedules',
     // 503 also when background jobs are off, still starting, or failed to start.

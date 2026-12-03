@@ -7,7 +7,15 @@ import { createApp } from './app.js';
 import { createHttp } from './collect/http.js';
 import { ADAPTERS } from './collect/index.js';
 import { collectQueue } from './collect/queue.js';
+import { createCareerClient } from './jobs-postings/career.js';
+import { POSTING_ADAPTERS } from './jobs-postings/index.js';
+import { matchQueue } from './jobs-postings/match-queue.js';
+import { postingQueue } from './jobs-postings/queue.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
+import { createGithubReader, createOsvClient } from './security-deps/clients.js';
+import { dependencyQueue, reposFromEnv } from './security-deps/queue.js';
+import { ADVISORY_ADAPTERS } from './security-feeds/index.js';
+import { advisoryQueue } from './security-feeds/queue.js';
 import { listenHost, sharedAuth } from './standard/auth.js';
 import { createPool } from './standard/db.js';
 import { jobBossOptions, jobsModeFromEnv, logJob, startJobs } from './standard/jobs.js';
@@ -44,12 +52,38 @@ const summaries =
         }),
       ]
     : [];
+// The owner's skills come from dev-career-portfolio through shared-ai's service API. Without the service token (a user
+// step) there is no client and the match run only logs that it skipped.
+// Reading the lockfiles of my private repos needs a GitHub token with read access (a user step); without it the daily
+// dependency check only logs that it skipped.
+const github = process.env.GITHUB_SECURITY_TOKEN
+  ? createGithubReader({ token: process.env.GITHUB_SECURITY_TOKEN })
+  : undefined;
+const career = process.env.AI_SERVICE_TOKEN
+  ? createCareerClient({
+      url: process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111',
+      token: process.env.AI_SERVICE_TOKEN,
+    })
+  : undefined;
 void jobs.start(
   () => new PgBoss(jobBossOptions(databaseUrl)),
   (boss) =>
     startJobs(
       boss,
-      [...ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)), ...summaries],
+      [
+        ...ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)),
+        ...POSTING_ADAPTERS.map((adapter) => postingQueue(pool, adapter, http, logJob)),
+        matchQueue(pool, career, logJob),
+        dependencyQueue(
+          pool,
+          github,
+          createOsvClient(),
+          reposFromEnv(process.env.SECURITY_REPOS),
+          logJob,
+        ),
+        ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
+        ...summaries,
+      ],
       { mode },
     ),
 );

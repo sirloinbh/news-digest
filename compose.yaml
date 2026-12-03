@@ -36,6 +36,12 @@ services:
       SHARED_AI_URL: ${SHARED_AI_URL:-}
       SHARED_AI_SERVICE_TOKEN: ${SHARED_AI_SERVICE_TOKEN:-}
       NEWS_AI_DAILY_TOKENS: ${NEWS_AI_DAILY_TOKENS:-60000}
+      # Service token for shared-ai's /api/service/tools (job match scores, #18). Empty: no match scores.
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://shared-ai-api:3111}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+      # Read access to my repos for the dependency check (#22) and the alert dashboard (#24). Empty: those jobs skip.
+      GITHUB_SECURITY_TOKEN: ${GITHUB_SECURITY_TOKEN:-}
+      SECURITY_REPOS: ${SECURITY_REPOS:-}
     networks:
       default: {}
       shared-auth: {}

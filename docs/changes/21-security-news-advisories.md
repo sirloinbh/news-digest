@@ -1,0 +1,11 @@
+# #21 Security news, CISA KEV, GitHub advisories
+
+- `backend/src/security-feeds/`: advisory sources behind the `AdvisoryAdapter` interface (`types.ts`): the GitHub Advisory Database for npm (`github-advisories.ts`, reviewed advisories, no token, ETag honoured) and the CISA known-exploited list (`cisa-kev-advisories.ts`). One queue per source with its own cron (`queue.ts`: GitHub every three hours, CISA hourly).
+- News: The Hacker News and BleepingComputer RSS are article adapters (`news.ts`) added to the shared adapter list by appending two entries (`collect/index.ts`); the articles carry the tag `security`. Title, link and the feed's short description only, as `docs/sources.md` says.
+- Normalization (`severity.ts`): one severity scale for every source (critical, high, medium, low, unknown); "moderate" is medium, a name that is not known falls back to the CVSS band, then to unknown. CVE ids are found in text and written upper case; the news list shows the CVE ids of each title.
+- `database/migrations/008_security_advisories.sql`: `security_advisories`, unique by source and advisory id, with the affected packages (`packages`: ecosystem, name, vulnerable range, first fixed version) that the dependency matching (#22) will read.
+- An advisory is marked **Exploited** when the CISA list has its CVE id, even if it came from GitHub (a join by CVE id at query time). The CISA list has no severity, so its own rows are "unknown" severity and Exploited.
+- KISA 보호나라 stays skipped: `docs/sources.md` says its working feed URL has to be found by hand first (open item), so the card's fourth source waits for that.
+- Routes: `GET /api/security/advisories?severity=` and `GET /api/security/news` (in `openapi.ts` and `docs/openapi.json`). The Security tab (`/security`) shows the advisories with a severity filter and the news, with the source credit (GitHub Advisory Database, CC BY 4.0) and a link on every item.
+- Fix for every queue added by me: the `sources` row is made before rows that point to it are stored (`collect/ensure-source.ts`), so a first run does not fail on the foreign key and wait for the retry. The job posting queue (#16) now does the same.
+- Tests: fixtures only; the store and route tests need `TEST_DATABASE_URL` (CI).
