@@ -73,6 +73,7 @@ export const saramin: PostingAdapter = {
   name: 'Saramin',
   cron: '20 7 * * *',
   keyEnv: 'SARAMIN_ACCESS_KEY',
+  needsKeywords: true,
   async fetch(http, key, keywords) {
     const postings = new Map<string, Posting>();
     let complete = true;
