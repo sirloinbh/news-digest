@@ -3,6 +3,7 @@ import express from 'express';
 import type { Pool } from 'pg';
 import { types } from 'pg';
 
+import { registerJobPostingRoutes } from './jobs-postings/routes.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { createErrorHandler, notFound, requestLog } from './routes/shared.js';
 import { setInt8Parser } from './standard/db.js';
@@ -31,6 +32,7 @@ export function createApp(
   if (options.auth) app.use('/api', options.auth);
   app.get('/api/me', meHandler);
   registerHealthRoutes(app, pool);
+  registerJobPostingRoutes(app, pool);
   // Job queues, recent runs and dead letters, behind the sign-in above (ADR-0018).
   if (options.jobsStatus) app.get('/api/jobs/status', options.jobsStatus);
   app.use('/api', notFound);
