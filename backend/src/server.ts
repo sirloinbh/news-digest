@@ -10,6 +10,8 @@ import { POSTING_ADAPTERS } from './jobs-postings/index.js';
 import { matchQueue } from './jobs-postings/match-queue.js';
 import { postingQueue } from './jobs-postings/queue.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
+import { ADVISORY_ADAPTERS } from './security-feeds/index.js';
+import { advisoryQueue } from './security-feeds/queue.js';
 import { listenHost, sharedAuth } from './standard/auth.js';
 import { createPool } from './standard/db.js';
 import { jobBossOptions, jobsModeFromEnv, logJob, startJobs } from './standard/jobs.js';
@@ -50,6 +52,7 @@ void jobs.start(
         ...ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)),
         ...POSTING_ADAPTERS.map((adapter) => postingQueue(pool, adapter, http, logJob)),
         matchQueue(pool, career, logJob),
+        ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
       ],
       { mode },
     ),

@@ -1,20 +1,22 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BriefcaseIcon, HomeIcon } from 'lucide-react';
+import { BriefcaseIcon, HomeIcon, ShieldAlertIcon } from 'lucide-react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 
 import { AppShell, type NavItem } from './components/layout/app-shell';
 import { Toaster } from './components/ui/sonner';
 import { healthText, useHealth } from './health';
 import { JobsPage } from './pages/jobs/jobs-page';
+import { SecurityPage } from './pages/security/security-page';
 import { AccountActions, SignInGate } from './sign-in';
 
 // Every page URL lives here (docs/directory-rules.md in the central repository).
-const pages = { overview: '/', jobs: '/jobs' } as const;
+const pages = { overview: '/', jobs: '/jobs', security: '/security' } as const;
 
 // Main menu (LNB) items, in display order.
 const nav: NavItem[] = [
   { to: pages.overview, label: 'Overview', icon: HomeIcon },
   { to: pages.jobs, label: 'Jobs', icon: BriefcaseIcon },
+  { to: pages.security, label: 'Security', icon: ShieldAlertIcon },
 ];
 
 const queryClient = new QueryClient();
@@ -46,6 +48,7 @@ export function App() {
             <Routes>
               <Route path={pages.overview} element={<Overview />} />
               <Route path={pages.jobs} element={<JobsPage />} />
+              <Route path={pages.security} element={<SecurityPage />} />
             </Routes>
           </AppShell>
         </SignInGate>

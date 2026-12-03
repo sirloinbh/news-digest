@@ -1,0 +1,18 @@
+import type express from 'express';
+import { z } from 'zod/v4';
+
+import type { Db } from '../routes/shared.js';
+import { listAdvisories, listSecurityNews } from './store.js';
+import { SEVERITIES } from './types.js';
+
+export const advisoriesQuery = z.object({ severity: z.enum(SEVERITIES).optional() });
+
+export function registerSecurityRoutes(app: express.Express, pool: Db) {
+  app.get('/api/security/advisories', async (req, res) => {
+    const { severity } = advisoriesQuery.parse(req.query);
+    res.json({ advisories: await listAdvisories(pool, severity ?? null) });
+  });
+  app.get('/api/security/news', async (_req, res) => {
+    res.json({ news: await listSecurityNews(pool) });
+  });
+}
