@@ -2,6 +2,7 @@
 // from Zod schemas (z.toJSONSchema), so this file holds only what is specific to the app. `npm run openapi -w backend`
 // writes docs/openapi.json; a test fails when it is out of date or when the table and the routes differ.
 import { filtersSchema, postingsQuery } from './jobs-postings/routes.js';
+import { advisoriesQuery } from './security-feeds/routes.js';
 import { buildOpenApi, type Operation } from './standard/openapi.js';
 
 // Every registered route must appear here exactly once (checked in test/openapi.test.ts). Add a request schema with
@@ -24,6 +25,16 @@ export const operations: Record<string, Operation> = {
     summary: 'Replace the job posting filters (keywords, region, years of experience)',
     body: ['JobFilters', filtersSchema],
     status: [200, 400],
+  },
+  'GET /api/security/advisories': {
+    summary:
+      'List security advisories, newest first (at most 200), with severity and whether the CVE is exploited',
+    query: advisoriesQuery,
+    status: [200, 400],
+  },
+  'GET /api/security/news': {
+    summary: 'List the newest security news articles (at most 100)',
+    status: [200],
   },
   'GET /api/jobs/status': {
     summary: 'Get the background job queues, recent and failed jobs, and schedules',

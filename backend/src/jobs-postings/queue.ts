@@ -1,3 +1,4 @@
+import { ensureSource } from '../collect/ensure-source.js';
 import { recordFailure, recordSuccess } from '../collect/store.js';
 import type { Http } from '../collect/types.js';
 import type { Db } from '../routes/shared.js';
@@ -42,6 +43,7 @@ export function postingQueue(
         const postings = adapter.needsKeywords
           ? result.postings.filter((posting) => matchesFilters(posting, filters))
           : result.postings;
+        await ensureSource(db, source);
         const saved = await savePostings(db, adapter.id, postings, {
           startedAt,
           complete: result.complete,
