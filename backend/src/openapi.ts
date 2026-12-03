@@ -1,6 +1,7 @@
 // The API's operation table (project-standards #679). The document is built by the managed standard/openapi.ts
 // from Zod schemas (z.toJSONSchema), so this file holds only what is specific to the app. `npm run openapi -w backend`
 // writes docs/openapi.json; a test fails when it is out of date or when the table and the routes differ.
+import { briefingQuery } from './briefing/routes.js';
 import { feedQuery, stateBody } from './feed/routes.js';
 import { filtersSchema, postingsQuery } from './jobs-postings/routes.js';
 import { advisoriesQuery } from './security-feeds/routes.js';
@@ -15,6 +16,12 @@ export const operations: Record<string, Operation> = {
     public: true,
   },
   'GET /api/me': { summary: 'Show the signed-in user', status: [200, 401, 503] },
+  'GET /api/briefing': {
+    summary:
+      'Get the morning briefing of a day (the latest by default): the top stories of each topic',
+    query: briefingQuery,
+    status: [200, 400],
+  },
   'GET /api/feed': {
     summary:
       'List the hottest stories of a topic (developer, security or economy) with the Korean summary and the read and bookmark state; search, bookmarked and unread filters, 30 per page',
