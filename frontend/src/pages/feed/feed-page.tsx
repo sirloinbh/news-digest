@@ -34,6 +34,8 @@ export type FeedItem = {
   bookmarked: boolean;
   /** Mentions one of my stack keywords. */
   stack: boolean;
+  /** Names a security I hold in mock-trading. */
+  held: boolean;
 };
 type FeedSettings = { stack: string[]; muted: string[] };
 
@@ -95,9 +97,10 @@ function Story({ item, onChanged }: { item: FeedItem; onChanged: () => void }) {
         <p className="text-caption text-muted-foreground">
           {[item.sources.join(', '), day(item.publishedAt)].filter(Boolean).join(' · ')}
         </p>
-        {(item.stack || item.tags.length > 0) && (
+        {(item.stack || item.held || item.tags.length > 0) && (
           <div className="flex flex-wrap gap-1">
             {item.stack && <Badge variant="secondary">My stack</Badge>}
+            {item.held && <Badge variant="default">Held</Badge>}
             {item.tags.map((tag) => (
               <Badge key={tag} variant="outline">
                 {tag}

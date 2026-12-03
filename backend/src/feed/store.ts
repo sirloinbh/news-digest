@@ -1,4 +1,5 @@
 import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
+import { readHeldWords } from '../economy/holdings.js';
 import type { Db } from '../routes/shared.js';
 import { keywordPattern, readSettings } from './settings.js';
 import { NON_DEV_SOURCES, type Topic, topicSources } from './topics.js';
@@ -17,6 +18,8 @@ export type FeedItem = {
   bookmarked: boolean;
   /** True when the title, summary or tags mention one of my stack keywords. */
   stack: boolean;
+  /** True when the title, summary or tags name a security I hold in mock-trading (the Economy tab only). */
+  held: boolean;
 };
 
 export type FeedQuery = {
@@ -42,6 +45,7 @@ type Row = {
   read_at: Date | null;
   bookmarked_at: Date | null;
   stack: boolean;
+  held: boolean;
 };
 
 /** A story about my stack ranks as if it were this much hotter. */
@@ -68,6 +72,9 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
   const text =
     "(s.title || ' ' || COALESCE(m.summary_ko, '') || ' ' || COALESCE(m.tags::text, ''))";
   const stackTest = stackPattern ? `${text} ~* ${add(stackPattern)}` : 'FALSE';
+  // Holdings matter on the Economy tab only. The words come from my own holdings, so they are plain keywords.
+  const heldPattern = query.topic === 'economy' ? keywordPattern(await readHeldWords(db)) : null;
+  const heldTest = heldPattern ? `${text} ~* ${add(heldPattern)}` : 'FALSE';
   const where: string[] = [];
   if (query.topic === 'dev') {
     where.push(
@@ -95,14 +102,15 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
   const offset = add(query.offset);
   const result = await db.query<Row>(
     `SELECT s.id, s.title, s.url, m.summary_ko, m.tags AS summary_tags, s.hot_score, s.published_at,
-            st.read_at, st.bookmarked_at, (${stackTest}) AS stack,
+            st.read_at, st.bookmarked_at, (${stackTest}) AS stack, (${heldTest}) AS held,
             (SELECT array_agg(DISTINCT src.name ORDER BY src.name) FROM articles a JOIN sources src ON src.id = a.source_id
               WHERE a.story_id = s.id) AS sources
        FROM stories s
        LEFT JOIN story_summaries m ON m.story_id = s.id
        LEFT JOIN story_state st ON st.story_id = s.id
       WHERE ${where.join(' AND ')}
-      ORDER BY s.hot_score * (CASE WHEN ${stackTest} THEN ${STACK_BOOST} ELSE 1 END) DESC,
+      ORDER BY (${heldTest}) DESC,
+               s.hot_score * (CASE WHEN ${stackTest} THEN ${STACK_BOOST} ELSE 1 END) DESC,
                s.published_at DESC NULLS LAST, s.id
       LIMIT ${limit} OFFSET ${offset}`,
     params,
@@ -119,6 +127,7 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
     read: row.read_at !== null,
     bookmarked: row.bookmarked_at !== null,
     stack: row.stack,
+    held: row.held,
   }));
 }
 

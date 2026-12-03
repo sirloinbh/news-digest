@@ -17,6 +17,7 @@ const item = (over: Partial<FeedItem>): FeedItem => ({
   read: false,
   bookmarked: false,
   stack: false,
+  held: false,
   ...over,
 });
 
@@ -112,6 +113,12 @@ test('a story about my stack has the badge', async () => {
   renderPage(() => [item({ stack: true }), item({ id: 2, title: 'Other', stack: false })]);
   await screen.findByText('Other');
   expect(screen.getAllByText('My stack')).toHaveLength(1);
+});
+
+test('a story that names a security I hold has the Held badge', async () => {
+  renderPage(() => [item({ held: true }), item({ id: 2, title: 'Other', held: false })]);
+  await screen.findByText('Other');
+  expect(screen.getAllByText('Held')).toHaveLength(1);
 });
 
 test('the stack and muted words load, save as lists and refresh the feed', async () => {
