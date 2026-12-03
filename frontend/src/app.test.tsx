@@ -6,9 +6,11 @@ import { App } from './app';
 test('shows the server status from /api/health', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(() => Promise.resolve(new Response(JSON.stringify({ status: 'ok' }), { status: 200 }))),
+    vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify({ status: 'ok', items: [] }), { status: 200 })),
+    ),
   );
   render(<App />);
-  expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Feed' })).toBeInTheDocument();
   expect(await screen.findByText('Server connected')).toBeInTheDocument();
 });
