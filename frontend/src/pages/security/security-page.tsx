@@ -8,7 +8,7 @@ import { EmptyState } from '../../components/ui/empty-state';
 import { SegmentedControl } from '../../components/ui/segmented-control';
 import { apiKey, useApiQuery } from '../../lib/query';
 
-export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
+type Severity = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
 export type Advisory = {
   id: number;
   source: string;
