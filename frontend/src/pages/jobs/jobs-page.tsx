@@ -5,6 +5,8 @@ import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
 import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
 import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { ConfirmDialog } from '../../components/ui/confirm-dialog';
 import { EmptyState } from '../../components/ui/empty-state';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
@@ -34,6 +36,8 @@ export type JobPosting = {
   /** 0 to 100 against my skills, or null before the first match run. */
   matchScore: number | null;
   matchSkills: string[];
+  /** The id of the application in dev-career-portfolio this posting was saved as, or null. */
+  savedApplicationId: number | null;
 };
 
 const FILTERS_PATH = '/api/job-filters';
@@ -118,6 +122,21 @@ function FilterForm({ filters }: { filters: JobFilters }) {
 const HIGH_MATCH = 70;
 
 function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'match' }) {
+  const { notice, status, error, clear } = useNotice();
+  const [saving, setSaving] = useState<JobPosting | null>(null);
+  const save = useApiMutation<{ applicationId: number; duplicate: boolean }, number>(
+    (id) => ({ path: `${POSTINGS_PATH}/${id}/save` }),
+    {
+      invalidate: [apiKey(POSTINGS_PATH, state, sort)],
+      onSuccess: (data) =>
+        status(
+          data.duplicate
+            ? 'This posting was already in your applications.'
+            : 'Saved as a draft in your applications.',
+        ),
+      onError: error,
+    },
+  );
   const postings = useApiQuery<{ postings: JobPosting[] }>(
     apiKey(POSTINGS_PATH, state, sort),
     `${POSTINGS_PATH}?state=${state}&sort=${sort}`,
@@ -136,48 +155,80 @@ function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'ma
     );
   }
   return (
-    <List aria-label={state === 'open' ? 'Open postings' : 'Closed postings'}>
-      {postings.data.postings.map((posting) => (
-        <ListItem key={posting.id} className="flex-wrap items-start py-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <ExternalLink href={posting.url}>{posting.title}</ExternalLink>
-            <p className="text-caption text-muted-foreground">
-              {[posting.company, posting.location, posting.experience].filter(Boolean).join(' · ')}
-            </p>
-            <p className="text-caption text-muted-foreground">
-              {posting.source}
-              {posting.deadline ? ` · Deadline ${posting.deadline}` : ' · No fixed deadline'}
-            </p>
-            {posting.tags.length > 0 && (
-              <ul aria-label="Stack" className="flex flex-wrap gap-1">
-                {posting.tags.map((tag) => (
-                  <li key={tag}>
-                    <Badge variant="outline">{tag}</Badge>
-                  </li>
-                ))}
-              </ul>
+    <>
+      <Notice notice={notice} />
+      <ConfirmDialog
+        open={saving !== null}
+        onOpenChange={(open) => {
+          if (!open) setSaving(null);
+        }}
+        title="Save to your applications?"
+        description={
+          saving
+            ? `${saving.company} · ${saving.title}${saving.deadline ? ` · Deadline ${saving.deadline}` : ''}. A draft with its link and deadline is added in Dev Career Portfolio.`
+            : undefined
+        }
+        confirmLabel="Save"
+        destructive={false}
+        onConfirm={() => {
+          clear();
+          return saving ? save.mutateAsync(saving.id) : undefined;
+        }}
+      />
+      <List aria-label={state === 'open' ? 'Open postings' : 'Closed postings'}>
+        {postings.data.postings.map((posting) => (
+          <ListItem key={posting.id} className="flex-wrap items-start py-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <ExternalLink href={posting.url}>{posting.title}</ExternalLink>
+              <p className="text-caption text-muted-foreground">
+                {[posting.company, posting.location, posting.experience]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              <p className="text-caption text-muted-foreground">
+                {posting.source}
+                {posting.deadline ? ` · Deadline ${posting.deadline}` : ' · No fixed deadline'}
+              </p>
+              {posting.tags.length > 0 && (
+                <ul aria-label="Stack" className="flex flex-wrap gap-1">
+                  {posting.tags.map((tag) => (
+                    <li key={tag}>
+                      <Badge variant="outline">{tag}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {posting.matchScore !== null && !posting.closedAt && (
+              <Badge
+                variant={posting.matchScore >= HIGH_MATCH ? 'success' : 'outline'}
+                title={
+                  posting.matchSkills.length > 0
+                    ? `Matches your skills: ${posting.matchSkills.join(', ')}`
+                    : 'No skill of yours is named in this posting'
+                }
+              >
+                Match {posting.matchScore}
+              </Badge>
             )}
-          </div>
-          {posting.matchScore !== null && !posting.closedAt && (
-            <Badge
-              variant={posting.matchScore >= HIGH_MATCH ? 'success' : 'outline'}
-              title={
-                posting.matchSkills.length > 0
-                  ? `Matches your skills: ${posting.matchSkills.join(', ')}`
-                  : 'No skill of yours is named in this posting'
-              }
-            >
-              Match {posting.matchScore}
-            </Badge>
-          )}
-          {posting.closedAt ? (
-            <Badge variant="secondary">Closed</Badge>
-          ) : posting.isNew ? (
-            <Badge variant="success">New</Badge>
-          ) : null}
-        </ListItem>
-      ))}
-    </List>
+            {posting.closedAt ? (
+              <Badge variant="secondary">Closed</Badge>
+            ) : posting.isNew ? (
+              <Badge variant="success">New</Badge>
+            ) : null}
+            {posting.savedApplicationId !== null ? (
+              <Badge variant="secondary">Saved</Badge>
+            ) : (
+              !posting.closedAt && (
+                <Button variant="outline" size="sm" onClick={() => setSaving(posting)}>
+                  Save to applications
+                </Button>
+              )
+            )}
+          </ListItem>
+        ))}
+      </List>
+    </>
   );
 }
 

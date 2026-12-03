@@ -2,7 +2,9 @@ import type express from 'express';
 import { z } from 'zod/v4';
 
 import type { Db } from '../routes/shared.js';
-import { listPostings, readFilters, saveFilters } from './store.js';
+import { HttpError, parseId } from '../standard/http.js';
+import type { ApplicationSaver } from './save.js';
+import { listPostings, markSaved, readFilters, readPosting, saveFilters } from './store.js';
 
 export const filtersSchema = z.object({
   keywords: z.array(z.string().trim().min(1).max(40)).max(5),
@@ -15,10 +17,28 @@ export const postingsQuery = z.object({
   sort: z.enum(['new', 'match']).default('new'),
 });
 
-export function registerJobPostingRoutes(app: express.Express, pool: Db) {
+export function registerJobPostingRoutes(app: express.Express, pool: Db, saver?: ApplicationSaver) {
   app.get('/api/job-postings', async (req, res) => {
     const { state, sort } = postingsQuery.parse(req.query);
     res.json({ postings: await listPostings(pool, state, sort) });
+  });
+  // Saves a posting as an application draft in dev-career-portfolio (#19). A posting saved before answers with the
+  // same application and nothing is sent again.
+  app.post('/api/job-postings/:id/save', async (req, res) => {
+    const posting = await readPosting(pool, parseId(req.params.id, 'posting'));
+    if (!posting) throw new HttpError(404, 'Posting not found');
+    if (posting.savedApplicationId !== null)
+      return void res.json({ applicationId: posting.savedApplicationId, duplicate: true });
+    if (!saver)
+      throw new HttpError(503, 'Saving needs the shared-ai service token, which is not set yet');
+    const saved = await saver.save({
+      companyName: posting.company.slice(0, 100),
+      position: posting.title.slice(0, 100),
+      postingUrl: posting.url,
+      deadline: posting.deadline,
+    });
+    await markSaved(pool, posting.id, saved.applicationId);
+    res.json(saved);
   });
   app.get('/api/job-filters', async (_req, res) => {
     res.json(await readFilters(pool));

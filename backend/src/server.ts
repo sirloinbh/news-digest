@@ -9,6 +9,7 @@ import { createCareerClient } from './jobs-postings/career.js';
 import { POSTING_ADAPTERS } from './jobs-postings/index.js';
 import { matchQueue } from './jobs-postings/match-queue.js';
 import { postingQueue } from './jobs-postings/queue.js';
+import { createApplicationSaver } from './jobs-postings/save.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
 import { createAlertReader } from './security-alerts/github.js';
 import { alertQueue } from './security-alerts/queue.js';
@@ -33,8 +34,18 @@ const auth = sharedAuth();
 const mode = process.env.JOBS_MODE || auth ? jobsModeFromEnv() : 'off';
 const jobs = backgroundJobs(mode);
 const host = listenHost(auth !== undefined);
-const server = createApp(pool, { auth, jobsStatus: jobs.status }).listen(port, host, () =>
-  console.log(`API http://${host}:${port}`),
+// Saving a posting as an application uses the same shared-ai service token (a user step), and the token's entry must
+// name the write tool dev_career_portfolio__create_application (shared-ai#59). Without a token the Save route answers 503.
+const applicationSaver = process.env.AI_SERVICE_TOKEN
+  ? createApplicationSaver({
+      url: process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111',
+      token: process.env.AI_SERVICE_TOKEN,
+    })
+  : undefined;
+const server = createApp(pool, { auth, jobsStatus: jobs.status, applicationSaver }).listen(
+  port,
+  host,
+  () => console.log(`API http://${host}:${port}`),
 );
 // Jobs start after the API listens; a start-up failure is logged and the API keeps serving, and a failed start is
 // retried with a new PgBoss a few times (runtime.ts). Every source has its own queue and cron (collect/queue.ts).
