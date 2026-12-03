@@ -32,13 +32,11 @@ services:
       AUTH_INTERNAL_URL: ${AUTH_INTERNAL_URL:-http://shared-auth-api:3110}
       # shared-ai's public key; /internal/tools is served only when it is set (docs/ai-tools.md).
       AI_TOOLS_PUBLIC_KEY: ${AI_TOOLS_PUBLIC_KEY:-}
-      # Summaries through shared-ai's service caller (#5). Both empty: the summary job is off.
-      SHARED_AI_URL: ${SHARED_AI_URL:-}
-      SHARED_AI_SERVICE_TOKEN: ${SHARED_AI_SERVICE_TOKEN:-}
       NEWS_AI_DAILY_TOKENS: ${NEWS_AI_DAILY_TOKENS:-60000}
       # Morning briefing time (cron, Asia/Seoul, #7). Empty: 07:30.
       BRIEFING_CRON: ${BRIEFING_CRON:-}
-      # Service token for shared-ai's /api/service/tools (job match scores, #18). Empty: no match scores.
+      # shared-ai's service API and this app's token: summaries (#5), job match scores (#18), saving a posting (#19).
+      # No token: those are off.
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://shared-ai-api:3111}
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
       # Read access to my repos for the dependency check (#22) and the alert dashboard (#24). Empty: those jobs skip.
