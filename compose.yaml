@@ -50,6 +50,10 @@ services:
       # Optional token for the rising repositories search (#12). Empty: no token.
       GITHUB_SEARCH_TOKEN: ${GITHUB_SEARCH_TOKEN:-}
       SECURITY_REPOS: ${SECURITY_REPOS:-}
+      # Web Push for high job matches and critical findings (#42). Any value empty: push is off.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     networks:
       default: {}
       shared-auth: {}

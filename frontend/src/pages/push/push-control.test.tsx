@@ -1,0 +1,103 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+
+import { PushControl } from './push-control';
+
+// The push browser APIs are faked: a registration with one pushManager, and the server answers by path.
+function setup(options: {
+  enabled: boolean;
+  supported?: boolean;
+  subscribed?: boolean;
+  permission?: string;
+}) {
+  const sub = {
+    endpoint: 'https://push.example/1',
+    toJSON: () => ({ endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } }),
+    unsubscribe: vi.fn(() => Promise.resolve(true)),
+  };
+  let current: typeof sub | null = options.subscribed ? sub : null;
+  const registration = {
+    pushManager: {
+      getSubscription: vi.fn(() => Promise.resolve(current)),
+      subscribe: vi.fn(() => {
+        current = sub;
+        return Promise.resolve(sub);
+      }),
+    },
+  };
+  if (options.supported !== false) {
+    vi.stubGlobal('PushManager', class {});
+    vi.stubGlobal('Notification', {
+      requestPermission: () => Promise.resolve(options.permission ?? 'granted'),
+    });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { ready: Promise.resolve(registration) },
+    });
+  } else {
+    // jsdom has no PushManager: leave it undefined.
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: undefined });
+  }
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      const body =
+        url === '/api/push/config'
+          ? { enabled: options.enabled, publicKey: options.enabled ? 'BEl0' : null }
+          : { ok: true };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    }),
+  );
+  return { calls, sub };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test('it shows nothing while the server has no VAPID keys', async () => {
+  const { calls } = setup({ enabled: false });
+  const { container } = render(<PushControl />);
+  await waitFor(() => expect(calls).toContain('GET /api/push/config'));
+  expect(container).toBeEmptyDOMElement();
+});
+
+test('it shows nothing in a browser without push', () => {
+  setup({ enabled: true, supported: false });
+  const { container } = render(<PushControl />);
+  expect(container).toBeEmptyDOMElement();
+});
+
+test('turning it on subscribes this device and saves it', async () => {
+  const { calls } = setup({ enabled: true });
+  render(<PushControl />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn notifications on' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Turn notifications off' })).toBeTruthy(),
+  );
+  expect(calls).toContain('PUT /api/push/subscription');
+});
+
+test('turning it off removes the device', async () => {
+  const { calls, sub } = setup({ enabled: true, subscribed: true });
+  render(<PushControl />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn notifications off' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Turn notifications on' })).toBeTruthy(),
+  );
+  expect(calls).toContain('DELETE /api/push/subscription');
+  expect(sub.unsubscribe).toHaveBeenCalled();
+});
+
+test('a refused permission leaves it off', async () => {
+  const { calls } = setup({ enabled: true, permission: 'denied' });
+  render(<PushControl />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn notifications on' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Turn notifications on' })).toBeTruthy(),
+  );
+  expect(calls).not.toContain('PUT /api/push/subscription');
+});

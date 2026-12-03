@@ -1,16 +1,17 @@
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 
-import type { HighMatch } from './jobs-postings/store.js';
 import type { NotifyHighMatches } from './jobs-postings/match-queue.js';
+import type { HighMatch } from './jobs-postings/store.js';
 import type { CriticalAlert, NotifyCritical } from './security-alerts/critical.js';
+import { logJob } from './standard/jobs.js';
 import {
   createSender,
   type PushDb,
   type PushMessage,
   type SendPush,
   sendToAll,
-  vapidFromEnv,
   type VapidConfig,
+  vapidFromEnv,
 } from './standard/web-push.js';
 
 // Web Push for news-digest (#42): the shared module (standard/web-push.ts) holds the keys, the subscriptions and the
@@ -21,6 +22,9 @@ import {
 const MAX_TITLES = 3;
 
 type Log = (line: string) => void;
+
+/** The push failure lines go to the same structured log as the jobs. */
+export const pushLog: Log = (message) => logJob({ level: 'error', event: 'push_failed', message });
 
 /** `undefined` while the VAPID keys are not set (a user step): then nothing is pushed or marked. */
 export function createPush(

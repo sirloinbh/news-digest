@@ -1,0 +1,77 @@
+import { BellIcon, BellOffIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+import { Button } from '../../components/ui/button';
+import { toast } from '../../components/ui/sonner';
+import {
+  disablePush,
+  enablePush,
+  pushConfig,
+  pushSubscribed,
+  pushSupported,
+} from '../../lib/web-push';
+
+// The Subscribe control (#42): one button in the top bar that subscribes this browser to Web Push for high job
+// matches and critical findings. It is hidden where the browser cannot do push (iOS needs the app on the home
+// screen first) or the server has no VAPID keys yet, so it never shows a button that cannot work.
+type State = { status: 'hidden' } | { status: 'ready'; publicKey: string; subscribed: boolean };
+
+export function PushControl() {
+  const [state, setState] = useState<State>({ status: 'hidden' });
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!pushSupported()) return;
+    let active = true;
+    void (async () => {
+      try {
+        const config = await pushConfig();
+        if (!config.enabled || !config.publicKey) return;
+        const subscribed = await pushSubscribed();
+        if (active) setState({ status: 'ready', publicKey: config.publicKey, subscribed });
+      } catch {
+        // Not reachable or not signed in: stay hidden.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (state.status === 'hidden') return null;
+  const { publicKey, subscribed } = state;
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      if (subscribed) {
+        await disablePush();
+        setState({ status: 'ready', publicKey, subscribed: false });
+        toast.success('Notifications are off on this device');
+      } else if (await enablePush(publicKey)) {
+        setState({ status: 'ready', publicKey, subscribed: true });
+        toast.success('Notifications are on for this device');
+      } else {
+        toast.error('Notifications are blocked. Allow them in the browser settings first.');
+      }
+    } catch {
+      toast.error('Could not change the notification setting. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const Icon = subscribed ? BellIcon : BellOffIcon;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      disabled={busy}
+      aria-pressed={subscribed}
+      aria-label={subscribed ? 'Turn notifications off' : 'Turn notifications on'}
+      onClick={() => void toggle()}
+    >
+      <Icon aria-hidden />
+    </Button>
+  );
+}

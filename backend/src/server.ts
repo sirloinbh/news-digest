@@ -18,6 +18,7 @@ import { POSTING_ADAPTERS } from './jobs-postings/index.js';
 import { matchQueue } from './jobs-postings/match-queue.js';
 import { postingQueue } from './jobs-postings/queue.js';
 import { createApplicationSaver } from './jobs-postings/save.js';
+import { createPush, criticalNotifier, highMatchNotifier, pushLog } from './push.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
 import { criticalQueue } from './security-alerts/critical.js';
 import { createAlertReader } from './security-alerts/github.js';
@@ -51,8 +52,11 @@ const applicationSaver = process.env.AI_SERVICE_TOKEN
       token: process.env.AI_SERVICE_TOKEN,
     })
   : undefined;
+// Web Push (#42) needs the three VAPID values (a user step); without them push is off and the jobs mark nothing.
+const push = createPush();
 const server = createApp(pool, {
   auth,
+  push,
   jobsStatus: jobs.status,
   applicationSaver,
   toolsPublicKey: process.env.AI_TOOLS_PUBLIC_KEY,
@@ -132,7 +136,7 @@ void jobs.start(
           logJob,
         ),
         ...POSTING_ADAPTERS.map((adapter) => postingQueue(pool, adapter, http, logJob)),
-        matchQueue(pool, career, logJob),
+        matchQueue(pool, career, logJob, push && highMatchNotifier(pool, push.send, pushLog)),
         dependencyQueue(
           pool,
           github,
@@ -140,8 +144,7 @@ void jobs.start(
           reposFromEnv(process.env.SECURITY_REPOS),
           logJob,
         ),
-        // The push channel is lane-5's shared module (#42); until it is wired in, nothing is pushed or marked.
-        criticalQueue(pool, logJob),
+        criticalQueue(pool, logJob, push && criticalNotifier(pool, push.send, pushLog)),
         alertQueue(pool, alertReader, reposFromEnv(process.env.SECURITY_REPOS), logJob),
         ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
         holdingsQueue(pool, holdings, logJob),
