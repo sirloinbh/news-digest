@@ -10,6 +10,8 @@ import { POSTING_ADAPTERS } from './jobs-postings/index.js';
 import { matchQueue } from './jobs-postings/match-queue.js';
 import { postingQueue } from './jobs-postings/queue.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
+import { createAlertReader } from './security-alerts/github.js';
+import { alertQueue } from './security-alerts/queue.js';
 import { createGithubReader, createOsvClient } from './security-deps/clients.js';
 import { dependencyQueue, reposFromEnv } from './security-deps/queue.js';
 import { ADVISORY_ADAPTERS } from './security-feeds/index.js';
@@ -44,6 +46,9 @@ const http = createHttp();
 const github = process.env.GITHUB_SECURITY_TOKEN
   ? createGithubReader({ token: process.env.GITHUB_SECURITY_TOKEN })
   : undefined;
+const alertReader = process.env.GITHUB_SECURITY_TOKEN
+  ? createAlertReader({ token: process.env.GITHUB_SECURITY_TOKEN })
+  : undefined;
 const career = process.env.AI_SERVICE_TOKEN
   ? createCareerClient({
       url: process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111',
@@ -66,6 +71,7 @@ void jobs.start(
           reposFromEnv(process.env.SECURITY_REPOS),
           logJob,
         ),
+        alertQueue(pool, alertReader, reposFromEnv(process.env.SECURITY_REPOS), logJob),
         ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
       ],
       { mode },
