@@ -130,7 +130,7 @@ async function ownDatabase(t: TestContext) {
 
 async function seed(pool: Pool) {
   await pool.query(
-    "INSERT INTO sources (id, name) VALUES ('github-advisories', 'GitHub'), ('cisa-kev-advisories', 'CISA')",
+    "INSERT INTO sources (id, name) VALUES ('github-advisories', 'GitHub'), ('cisa-kev-advisories', 'CISA') ON CONFLICT DO NOTHING",
   );
   const adv = (
     advisoryId: string,
