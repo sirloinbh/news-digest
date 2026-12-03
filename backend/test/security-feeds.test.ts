@@ -292,6 +292,7 @@ test('advisories are stored once, refreshed, filtered by severity and marked exp
       cveId: 'CVE-2026-0001',
       severity: 'unknown',
       cvss: null,
+      publishedAt: new Date('2026-10-01T00:00:00Z'),
     }),
   ]);
   const all = await listAdvisories(pool, null);
@@ -299,8 +300,8 @@ test('advisories are stored once, refreshed, filtered by severity and marked exp
     all.map((a) => [a.advisoryId, a.severity, a.exploited]),
     [
       ['GHSA-1', 'critical', true],
-      ['CVE-2026-0001', 'unknown', true],
       ['GHSA-2', 'medium', false],
+      ['CVE-2026-0001', 'unknown', true],
     ],
   );
   assert.equal(all[0].cvss, 9.8);
