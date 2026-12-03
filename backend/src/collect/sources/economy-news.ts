@@ -10,7 +10,7 @@ import type { Adapter, Item } from '../types.js';
 // article, nothing older than 21 days stays on a server (we keep 14), and results are never fed to an AI. The last rule
 // is why `AI_BLOCKED_SOURCES` exists: the summary job and the shared-ai tools skip every story that has a Naver article.
 
-export const NAVER_SOURCE_ID = 'naver-news';
+const NAVER_SOURCE_ID = 'naver-news';
 
 /** Sources whose items must never reach shared-ai (summaries, tools). */
 export const AI_BLOCKED_SOURCES: readonly string[] = [NAVER_SOURCE_ID];
@@ -25,7 +25,7 @@ export const MARKET_KEYWORDS = ['경제', '증시', '금리', '환율', '반도�
 type Feed = { id: string; name: string; url: string; cron: string };
 
 /** Category feeds. Add one only after its row in docs/sources.md says Use or Use with conditions. */
-export const ECONOMY_FEED_LIST: readonly Feed[] = [
+const ECONOMY_FEED_LIST: readonly Feed[] = [
   {
     id: 'hankyung-economy',
     name: 'Hankyung Economy',
