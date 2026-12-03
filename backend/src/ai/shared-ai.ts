@@ -1,0 +1,108 @@
+// The shared-ai service caller (docs/adr/0019 in project-standards): `POST /api/service/chat` with the app's bearer
+// token. All Claude use goes through it so shared-ai counts the tokens. Server to server only.
+
+export type Fetch = typeof fetch;
+
+export type SummaryResult = { summary: string; tags: string[]; model: string };
+
+/** Thrown when shared-ai says the monthly limit is reached: the caller stops for the day instead of retrying. */
+export class LimitReached extends Error {
+  constructor() {
+    super('The monthly AI limit is reached');
+    this.name = 'LimitReached';
+  }
+}
+
+export type SharedAi = {
+  summarize(input: {
+    title: string;
+    url: string;
+    sources: string[];
+  }): Promise<SummaryResult & { tokens: number }>;
+};
+
+const TIMEOUT_MS = 90_000;
+const MODEL_LABEL = 'shared-ai';
+/** Rough estimate for the budget: Korean and English text average about 3 characters a token. */
+export const estimateTokens = (text: string) => Math.ceil(text.length / 3);
+
+export function summaryPrompt(input: { title: string; url: string; sources: string[] }): string {
+  return [
+    'Summarize this news item for a Korean developer. Do not use any tools. Only the title and link are known, so',
+    'do not invent facts: say what the title tells and why it may matter.',
+    'Answer with one JSON object and nothing else: {"summary": "<three short lines in Korean, separated by \n>", "tags": ["<up to 3 lowercase English tags>"]}',
+    `Title: ${input.title}`,
+    `Link: ${input.url}`,
+    `Sources: ${input.sources.join(', ')}`,
+  ].join('\n');
+}
+
+/** Reads the answer text out of the event stream: `text` events carry the answer, `limit` and `error` end it. */
+export function readEvents(body: string): string {
+  let text = '';
+  for (const line of body.split('\n')) {
+    if (!line.startsWith('data: ')) continue;
+    let event: { type?: string; delta?: string; message?: string };
+    try {
+      event = JSON.parse(line.slice(6)) as typeof event;
+    } catch {
+      continue;
+    }
+    if (event.type === 'text' && event.delta) text += event.delta;
+    else if (event.type === 'limit') throw new LimitReached();
+    else if (event.type === 'error') throw new Error('shared-ai could not answer');
+  }
+  return text;
+}
+
+/** Pulls `{summary, tags}` out of the answer, which may wrap the JSON in a code fence. Null when it does not fit. */
+export function parseSummary(text: string): { summary: string; tags: string[] } | null {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const value = JSON.parse(text.slice(start, end + 1)) as { summary?: unknown; tags?: unknown };
+    if (typeof value.summary !== 'string' || value.summary.trim() === '') return null;
+    const tags = Array.isArray(value.tags)
+      ? value.tags
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => t.toLowerCase().slice(0, 30))
+          .slice(0, 3)
+      : [];
+    return { summary: value.summary.trim().slice(0, 600), tags };
+  } catch {
+    return null;
+  }
+}
+
+export function createSharedAi(options: {
+  baseUrl: string;
+  token: string;
+  fetchImpl?: Fetch;
+}): SharedAi {
+  const doFetch = options.fetchImpl ?? fetch;
+  const base = options.baseUrl.replace(/\/+$/, '');
+  return {
+    async summarize(input) {
+      const prompt = summaryPrompt(input);
+      const response = await doFetch(`${base}/api/service/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${options.token}` },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: prompt }],
+          context: { app: 'news-digest', page: '/' },
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`shared-ai answered ${response.status}`);
+      const answer = readEvents(await response.text());
+      const parsed = parseSummary(answer);
+      if (!parsed) throw new Error('shared-ai answered with an unusable summary');
+      return {
+        ...parsed,
+        model: MODEL_LABEL,
+        tokens: estimateTokens(prompt) + estimateTokens(answer),
+      };
+    },
+  };
+}

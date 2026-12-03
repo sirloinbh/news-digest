@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+import { Pool } from 'pg';
+
+import {
+  createSharedAi,
+  LimitReached,
+  parseSummary,
+  readEvents,
+  type SharedAi,
+} from '../src/ai/shared-ai.js';
+import { summarizeTop } from '../src/ai/summaries.js';
+
+// Summaries through shared-ai (#5). shared-ai is replaced by a fake: CI makes no network calls.
+
+const sse = (...events: object[]) => events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('');
+const quiet = () => undefined;
+
+test('readEvents joins the text events and ends on a limit or an error event', () => {
+  assert.equal(
+    readEvents(
+      sse({ type: 'start' }, { type: 'text', delta: 'ab' }, { type: 'text', delta: 'cd' }),
+    ),
+    'abcd',
+  );
+  assert.throws(() => readEvents(sse({ type: 'limit', message: 'x' })), LimitReached);
+  assert.throws(() => readEvents(sse({ type: 'error', message: 'x' })), /could not answer/);
+});
+
+test('parseSummary accepts JSON inside a code fence, trims tags and refuses an empty summary', () => {
+  const parsed = parseSummary(
+    '```json\n{"summary":"한 줄\\n두 줄","tags":["Rust","DB","a","b"]}\n```',
+  );
+  assert.deepEqual(parsed, { summary: '한 줄\n두 줄', tags: ['rust', 'db', 'a'] });
+  assert.equal(parseSummary('{"summary":"  ","tags":[]}'), null);
+  assert.equal(parseSummary('no json here'), null);
+});
+
+test('the shared-ai client sends the bearer token and returns the parsed summary with an estimate', async () => {
+  let seen: { url: string; auth: string | null; body: { context: { app: string } } } | undefined;
+  const ai = createSharedAi({
+    baseUrl: 'http://ai.test/',
+    token: 'secret-token',
+    fetchImpl: (async (url: string, init: RequestInit) => {
+      seen = {
+        url,
+        auth: new Headers(init.headers).get('authorization'),
+        body: JSON.parse(init.body as string),
+      };
+      return new Response(
+        sse({ type: 'text', delta: '{"summary":"요약","tags":["db"]}' }, { type: 'done' }),
+        { status: 200 },
+      );
+    }) as typeof fetch,
+  });
+  const result = await ai.summarize({
+    title: 'A title',
+    url: 'https://a.example/x',
+    sources: ['HN'],
+  });
+  assert.equal(seen?.url, 'http://ai.test/api/service/chat');
+  assert.equal(seen?.auth, 'Bearer secret-token');
+  assert.equal(seen?.body.context.app, 'news-digest');
+  assert.equal(result.summary, '요약');
+  assert.ok(result.tokens > 0);
+});
+
+test('the shared-ai client throws on a non-200 answer', async () => {
+  const ai = createSharedAi({
+    baseUrl: 'http://ai.test',
+    token: 't',
+    fetchImpl: (async () => new Response('no', { status: 401 })) as typeof fetch,
+  });
+  await assert.rejects(ai.summarize({ title: 't', url: 'https://a.example', sources: [] }), /401/);
+});
+
+async function ownDatabase(t: TestContext) {
+  const source = new URL(process.env.TEST_DATABASE_URL ?? '');
+  const name = `sum_test_${process.pid}_${randomBytes(4).toString('hex')}`;
+  const adminUrl = new URL(source);
+  adminUrl.pathname = '/postgres';
+  const admin = new Pool({ connectionString: adminUrl.toString(), max: 1 });
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(source);
+  url.pathname = `/${name}`;
+  const pool = new Pool({ connectionString: url.toString() });
+  pool.on('error', () => undefined);
+  t.after(async () => {
+    await pool.end();
+    for (let tries = 0; ; tries++) {
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+        break;
+      } catch (error) {
+        if ((error as { code?: string }).code !== '55006' || tries >= 50) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    await admin.end();
+  });
+  for (const file of ['003_articles.sql', '004_stories.sql', '005_summaries.sql']) {
+    await pool.query(
+      readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
+    );
+  }
+  await pool.query("INSERT INTO sources (id, name) VALUES ('s', 'Source S')");
+  for (let i = 1; i <= 4; i++) {
+    const story = await pool.query<{ id: number }>(
+      'INSERT INTO stories (title, url, hot_score) VALUES ($1, $2, $3) RETURNING id',
+      [`Story ${i}`, `https://a.example/${i}`, 10 - i],
+    );
+    await pool.query(
+      "INSERT INTO articles (source_id, url, url_key, title, story_id) VALUES ('s', $1, $2, $3, $4)",
+      [`https://a.example/${i}`, `a.example/${i}`, `Story ${i}`, story.rows[0].id],
+    );
+  }
+  return pool;
+}
+
+const fakeAi = (tokens: number, calls: string[] = []): SharedAi => ({
+  summarize(input) {
+    calls.push(input.title);
+    return Promise.resolve({
+      summary: `요약 ${input.title}`,
+      tags: ['x'],
+      model: 'shared-ai',
+      tokens,
+    });
+  },
+});
+
+test('top stories get a summary once, with the daily budget and the source names', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const calls: string[] = [];
+  const first = await summarizeTop(pool, fakeAi(100, calls), { dailyTokens: 10_000, log: quiet });
+  assert.deepEqual(first, { made: 4, stopped: 'done' });
+  assert.deepEqual(calls, ['Story 1', 'Story 2', 'Story 3', 'Story 4']);
+  // A second run finds nothing new: nothing is summarized twice.
+  assert.deepEqual(
+    await summarizeTop(pool, fakeAi(100, calls), { dailyTokens: 10_000, log: quiet }),
+    {
+      made: 0,
+      stopped: 'done',
+    },
+  );
+  assert.equal(calls.length, 4);
+});
+
+test('a run stops when the daily budget is spent, and a failing story does not stop the others', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  // 1500 reserve + 1000 per call against 3000: one call fits, the second does not.
+  const result = await summarizeTop(pool, fakeAi(1000), { dailyTokens: 3000, log: quiet });
+  assert.deepEqual(result, { made: 1, stopped: 'budget' });
+  const failing: SharedAi = {
+    summarize(input) {
+      return input.title === 'Story 2'
+        ? Promise.reject(new Error('boom'))
+        : Promise.resolve({ summary: 's', tags: [], model: 'shared-ai', tokens: 1 });
+    },
+  };
+  const next = await summarizeTop(pool, failing, { dailyTokens: 1_000_000, log: quiet });
+  assert.equal(next.made, 2);
+  const limited: SharedAi = { summarize: () => Promise.reject(new LimitReached()) };
+  assert.equal(
+    (await summarizeTop(pool, limited, { dailyTokens: 1_000_000, log: quiet })).stopped,
+    'limit',
+  );
+});

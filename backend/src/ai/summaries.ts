@@ -1,0 +1,97 @@
+import { urlKey } from '../collect/url.js';
+import type { Db } from '../routes/shared.js';
+import type { JobLog, JobQueue } from '../standard/jobs.js';
+import { LimitReached, type SharedAi } from './shared-ai.js';
+
+/** Only the hottest stories get a summary (AGENTS.project.md "Budgets"). */
+export const TOP_COUNT = 20;
+/** A run summarizes at most this many stories, so one run stays short and a failing service is not hammered. */
+const PER_RUN = 8;
+/** Worst case for one call, checked against the budget before it is made. */
+const CALL_RESERVE = 1500;
+
+type Candidate = { id: number; url: string; sources: string };
+
+/**
+ * Summarizes the top stories that have no summary yet, within the daily token budget (estimated tokens, counted per
+ * Seoul day in `story_summaries`). Returns how many were made and why it stopped. A story that fails stays without a
+ * summary and shows its original title and link; the next run tries it again.
+ */
+export async function summarizeTop(
+  db: Db,
+  ai: SharedAi,
+  options: { dailyTokens: number; log: JobLog },
+): Promise<{ made: number; stopped: 'done' | 'budget' | 'limit' }> {
+  const used = await db.query<{ used: number }>(
+    `SELECT COALESCE(SUM(tokens), 0)::int AS used FROM story_summaries
+      WHERE summarized_on = (now() AT TIME ZONE 'Asia/Seoul')::date`,
+  );
+  let spent = Number(used.rows[0]?.used ?? 0);
+  const top = await db.query<Candidate>(
+    `SELECT s.id, s.url,
+            (SELECT string_agg(DISTINCT src.name, ', ') FROM articles a JOIN sources src ON src.id = a.source_id
+              WHERE a.story_id = s.id) AS sources
+       FROM (SELECT id, url FROM stories ORDER BY hot_score DESC, published_at DESC NULLS LAST, id LIMIT $1) s
+      WHERE NOT EXISTS (SELECT 1 FROM story_summaries m WHERE m.story_id = s.id)
+      LIMIT $2`,
+    [TOP_COUNT, PER_RUN],
+  );
+  let made = 0;
+  for (const story of top.rows) {
+    if (spent + CALL_RESERVE > options.dailyTokens) {
+      options.log({ event: 'summaries_budget_spent', spent, made });
+      return { made, stopped: 'budget' };
+    }
+    const key = urlKey(story.url);
+    if (!key) continue;
+    const title = await db.query<{ title: string }>('SELECT title FROM stories WHERE id = $1', [
+      story.id,
+    ]);
+    try {
+      const result = await ai.summarize({
+        title: title.rows[0]?.title ?? '',
+        url: story.url,
+        sources: (story.sources ?? '').split(', ').filter(Boolean),
+      });
+      // ON CONFLICT: the same link under another story id was summarized already, so nothing is stored twice.
+      const saved = await db.query(
+        `INSERT INTO story_summaries (story_id, url_key, summary_ko, tags, model, tokens)
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6) ON CONFLICT DO NOTHING`,
+        [story.id, key, result.summary, JSON.stringify(result.tags), result.model, result.tokens],
+      );
+      spent += result.tokens;
+      if ((saved.rowCount ?? 0) > 0) made++;
+    } catch (error) {
+      if (error instanceof LimitReached) {
+        options.log({ level: 'error', event: 'summaries_limit_reached' });
+        return { made, stopped: 'limit' };
+      }
+      // One story failing must not stop the rest: log it and go on.
+      options.log({
+        level: 'error',
+        event: 'summary_failed',
+        story: story.id,
+        message: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+      });
+    }
+  }
+  return { made, stopped: 'done' };
+}
+
+export function summaryQueue(
+  db: Db,
+  ai: SharedAi,
+  options: { dailyTokens: number; log: JobLog },
+): JobQueue {
+  return {
+    name: 'summarize-top',
+    policy: 'singleton',
+    schedule: '10,40 * * * *',
+    expireInSeconds: 900,
+    async handler() {
+      const result = await summarizeTop(db, ai, options);
+      options.log({ event: 'summaries_done', ...result });
+      return result;
+    },
+  };
+}

@@ -32,6 +32,10 @@ services:
       AUTH_INTERNAL_URL: ${AUTH_INTERNAL_URL:-http://shared-auth-api:3110}
       # shared-ai's public key; /internal/tools is served only when it is set (docs/ai-tools.md).
       AI_TOOLS_PUBLIC_KEY: ${AI_TOOLS_PUBLIC_KEY:-}
+      # Summaries through shared-ai's service caller (#5). Both empty: the summary job is off.
+      SHARED_AI_URL: ${SHARED_AI_URL:-}
+      SHARED_AI_SERVICE_TOKEN: ${SHARED_AI_SERVICE_TOKEN:-}
+      NEWS_AI_DAILY_TOKENS: ${NEWS_AI_DAILY_TOKENS:-60000}
     networks:
       default: {}
       shared-auth: {}
