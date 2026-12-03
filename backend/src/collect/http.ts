@@ -12,8 +12,8 @@ const USER_AGENT = 'news-digest/0.1 (personal news reader; +https://news-digest.
  */
 export function createHttp(fetchImpl: typeof fetch = fetch): Http {
   return {
-    async get(url, conditional?: Conditional) {
-      const headers: Record<string, string> = { 'user-agent': USER_AGENT, accept: '*/*' };
+    async get(url, conditional?: Conditional, extra?: Record<string, string>) {
+      const headers: Record<string, string> = { 'user-agent': USER_AGENT, accept: '*/*', ...extra };
       if (conditional?.etag) headers['if-none-match'] = conditional.etag;
       if (conditional?.lastModified) headers['if-modified-since'] = conditional.lastModified;
       const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });

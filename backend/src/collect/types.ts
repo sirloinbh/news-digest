@@ -24,7 +24,12 @@ export type HttpResponse = {
 
 /** `get` is the only network access an adapter has, so tests replace it with a fixture. */
 export type Http = {
-  get(url: string, conditional?: Conditional): Promise<HttpResponse>;
+  /** `headers` are added to the request (an API token); they are never part of an error or a log. */
+  get(
+    url: string,
+    conditional?: Conditional,
+    headers?: Record<string, string>,
+  ): Promise<HttpResponse>;
 };
 
 type FetchResult =

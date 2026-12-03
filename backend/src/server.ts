@@ -8,6 +8,7 @@ import { briefingQueue } from './briefing/queue.js';
 import { createHttp } from './collect/http.js';
 import { ADAPTERS } from './collect/index.js';
 import { collectQueue } from './collect/queue.js';
+import { createStarHistory, githubRising } from './collect/sources/github-rising.js';
 import { createCareerClient } from './jobs-postings/career.js';
 import { POSTING_ADAPTERS } from './jobs-postings/index.js';
 import { matchQueue } from './jobs-postings/match-queue.js';
@@ -91,6 +92,16 @@ void jobs.start(
       boss,
       [
         ...ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)),
+        // Needs the database for the star history, so it is built here and not in the static adapter list.
+        collectQueue(
+          pool,
+          githubRising({
+            token: process.env.GITHUB_SEARCH_TOKEN || undefined,
+            history: createStarHistory(pool),
+          }),
+          http,
+          logJob,
+        ),
         ...POSTING_ADAPTERS.map((adapter) => postingQueue(pool, adapter, http, logJob)),
         matchQueue(pool, career, logJob),
         dependencyQueue(
