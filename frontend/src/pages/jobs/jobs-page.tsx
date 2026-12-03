@@ -180,7 +180,7 @@ export function JobsPage() {
       />
       <Postings state={state} />
       <p className="text-caption text-muted-foreground">
-        Powered by 취업 사람인 · 고용24. Each posting links to its source.
+        Powered by Saramin and Work24. Each posting links to its source.
       </p>
     </section>
   );

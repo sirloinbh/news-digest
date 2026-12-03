@@ -33,6 +33,7 @@ const answer = z.object({
           'expiration-timestamp': z.coerce.number().optional(),
         }),
       )
+      .max(500)
       .default([]),
   }),
 });

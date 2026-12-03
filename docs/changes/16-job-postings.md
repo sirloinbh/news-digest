@@ -7,5 +7,5 @@
 - Filters: keywords go to the source. Region and years of experience are applied here on what comes back; a posting that does not state its region or experience is kept.
 - New and closed: a posting is new for two days after it is first seen. It is closed when a complete run no longer lists it, or when its deadline (Asia/Seoul date) has passed. A run that could not fetch everything (a source says it has more than one answer holds) closes only by deadline. A posting that returns opens again.
 - Routes: `GET /api/job-postings?state=open|closed`, `GET` and `PUT /api/job-filters` (in `openapi.ts` and `docs/openapi.json`).
-- Jobs tab (`/jobs`): filter form, open and closed lists, a "New" or "Closed" badge, the deadline, the source credit ("Powered by 취업 사람인 · 고용24") and a link on every posting.
+- Jobs tab (`/jobs`): filter form, open and closed lists, a "New" or "Closed" badge, the deadline, the source credit ("Powered by Saramin and Work24"; screens are English only) and a link on every posting.
 - Tests use made-up fixtures only. The Work24 answer shape comes from the public spec and has not been checked against a real answer; check it when the key arrives (#15). The store and route tests run when `TEST_DATABASE_URL` is set (CI).
