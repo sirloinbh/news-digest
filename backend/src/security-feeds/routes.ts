@@ -2,6 +2,7 @@ import type express from 'express';
 import { z } from 'zod/v4';
 
 import type { Db } from '../routes/shared.js';
+import { listCritical } from '../security-alerts/critical.js';
 import { readDashboard } from '../security-alerts/store.js';
 import { listFindingsByRepo } from '../security-deps/store.js';
 import { listAdvisories, listSecurityNews } from './store.js';
@@ -16,6 +17,9 @@ export function registerSecurityRoutes(app: express.Express, pool: Db) {
   });
   app.get('/api/security/dependencies', async (_req, res) => {
     res.json({ repos: await listFindingsByRepo(pool) });
+  });
+  app.get('/api/security/critical', async (_req, res) => {
+    res.json({ critical: await listCritical(pool, false) });
   });
   app.get('/api/security/alerts', async (_req, res) => {
     res.json(await readDashboard(pool));

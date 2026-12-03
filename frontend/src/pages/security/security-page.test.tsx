@@ -38,7 +38,11 @@ function renderPage(handler: (url: string) => unknown) {
       return Promise.resolve(
         new Response(
           JSON.stringify(
-            url.includes('/alerts') ? { totals: {}, repos: [], trend: [] } : handler(url),
+            url.includes('/critical')
+              ? { critical: [] }
+              : url.includes('/alerts')
+                ? { totals: {}, repos: [], trend: [] }
+                : handler(url),
           ),
           { status: 200 },
         ),

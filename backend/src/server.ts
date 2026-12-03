@@ -13,6 +13,7 @@ import { matchQueue } from './jobs-postings/match-queue.js';
 import { postingQueue } from './jobs-postings/queue.js';
 import { createApplicationSaver } from './jobs-postings/save.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
+import { criticalQueue } from './security-alerts/critical.js';
 import { createAlertReader } from './security-alerts/github.js';
 import { alertQueue } from './security-alerts/queue.js';
 import { createGithubReader, createOsvClient } from './security-deps/clients.js';
@@ -97,6 +98,8 @@ void jobs.start(
           reposFromEnv(process.env.SECURITY_REPOS),
           logJob,
         ),
+        // The push channel is lane-5's shared module (#42); until it is wired in, nothing is pushed or marked.
+        criticalQueue(pool, logJob),
         alertQueue(pool, alertReader, reposFromEnv(process.env.SECURITY_REPOS), logJob),
         ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
         ...summaries,
