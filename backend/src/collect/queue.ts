@@ -34,6 +34,12 @@ export function collectQueue(db: Db, adapter: Adapter, http: Http, log: JobLog):
           return { notModified: true };
         }
         const added = await saveItems(db, adapter.id, result.items);
+        if (adapter.retentionDays !== undefined) {
+          await db.query(
+            'DELETE FROM articles WHERE source_id = $1 AND first_seen_at < now() - make_interval(days => $2::int)',
+            [adapter.id, adapter.retentionDays],
+          );
+        }
         await recordSuccess(db, source, {
           itemCount: result.items.length,
           etag: result.etag,

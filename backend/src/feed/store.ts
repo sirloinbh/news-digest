@@ -1,3 +1,4 @@
+import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
 import type { Db } from '../routes/shared.js';
 import { keywordPattern, readSettings } from './settings.js';
 import { NON_DEV_SOURCES, type Topic, topicSources } from './topics.js';
@@ -25,6 +26,8 @@ export type FeedQuery = {
   unread: boolean;
   limit: number;
   offset: number;
+  /** The result goes to an AI (shared-ai tools): stories with an article from `AI_BLOCKED_SOURCES` are left out. */
+  forAi?: boolean;
 };
 
 type Row = {
@@ -73,6 +76,11 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
   } else {
     where.push(
       `EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id = ANY(${add([...topicSources(query.topic)])}::text[]))`,
+    );
+  }
+  if (query.forAi) {
+    where.push(
+      `NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id = ANY(${add([...AI_BLOCKED_SOURCES])}::text[]))`,
     );
   }
   if (query.q) {

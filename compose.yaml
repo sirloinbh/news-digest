@@ -32,6 +32,9 @@ services:
       AUTH_INTERNAL_URL: ${AUTH_INTERNAL_URL:-http://shared-auth-api:3110}
       # shared-ai's public key; /internal/tools is served only when it is set (docs/ai-tools.md).
       AI_TOOLS_PUBLIC_KEY: ${AI_TOOLS_PUBLIC_KEY:-}
+      # Naver news search for the Economy tab (#28). Both empty: no Naver collector.
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
       NEWS_AI_DAILY_TOKENS: ${NEWS_AI_DAILY_TOKENS:-60000}
       # Morning briefing time (cron, Asia/Seoul, #7). Empty: 07:30.
       BRIEFING_CRON: ${BRIEFING_CRON:-}
