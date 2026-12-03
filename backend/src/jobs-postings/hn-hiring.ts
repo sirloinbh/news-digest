@@ -33,11 +33,23 @@ const ENTITIES: Record<string, string> = {
   '#x2F': '/',
 };
 
+/** Drops every `<...>` span by position. The result is plain text that is only ever rendered escaped, never as HTML. */
+function withoutTags(html: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const open = html.indexOf('<', from);
+    if (open < 0) return out + html.slice(from);
+    out += html.slice(from, open);
+    const close = html.indexOf('>', open);
+    if (close < 0) return out;
+    from = close + 1;
+  }
+}
+
 /** HN comment HTML to plain text lines: `<p>` and `<br>` become line breaks, other tags and entities are removed. */
 export function commentLines(html: string): string[] {
-  return html
-    .replace(/<(p|br)\s*\/?>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
+  return withoutTags(html.replace(/<(p|br)\s*\/?>/gi, '\n'))
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
       if (name in ENTITIES) return ENTITIES[name];
       const code = name.startsWith('#x')
