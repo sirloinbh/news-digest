@@ -127,7 +127,7 @@
     },
     "/api/job-postings": {
       "get": {
-        "summary": "List open or closed job postings, newest first (at most 200)",
+        "summary": "List open or closed job postings, newest first or best match first (at most 200), with the match score",
         "parameters": [
           {
             "name": "state",
@@ -139,6 +139,19 @@
               "enum": [
                 "open",
                 "closed"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "new",
+              "type": "string",
+              "enum": [
+                "new",
+                "match"
               ]
             }
           }

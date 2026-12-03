@@ -14,7 +14,8 @@ export const operations: Record<string, Operation> = {
   },
   'GET /api/me': { summary: 'Show the signed-in user', status: [200, 401, 503] },
   'GET /api/job-postings': {
-    summary: 'List open or closed job postings, newest first (at most 200)',
+    summary:
+      'List open or closed job postings, newest first or best match first (at most 200), with the match score',
     query: postingsQuery,
     status: [200, 400],
   },

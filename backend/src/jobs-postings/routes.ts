@@ -10,12 +10,15 @@ export const filtersSchema = z.object({
   experienceYears: z.number().int().min(0).max(40).nullable(),
 });
 
-export const postingsQuery = z.object({ state: z.enum(['open', 'closed']).default('open') });
+export const postingsQuery = z.object({
+  state: z.enum(['open', 'closed']).default('open'),
+  sort: z.enum(['new', 'match']).default('new'),
+});
 
 export function registerJobPostingRoutes(app: express.Express, pool: Db) {
   app.get('/api/job-postings', async (req, res) => {
-    const { state } = postingsQuery.parse(req.query);
-    res.json({ postings: await listPostings(pool, state) });
+    const { state, sort } = postingsQuery.parse(req.query);
+    res.json({ postings: await listPostings(pool, state, sort) });
   });
   app.get('/api/job-filters', async (_req, res) => {
     res.json(await readFilters(pool));

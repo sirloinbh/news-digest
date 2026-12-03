@@ -18,6 +18,8 @@ const posting = (over: Partial<JobPosting>): JobPosting => ({
   closedAt: null,
   isNew: true,
   tags: [],
+  matchScore: null,
+  matchSkills: [],
   ...over,
 });
 
@@ -58,6 +60,25 @@ test('shows the filters and marks new and closed postings', async () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Closed' }));
   expect(await screen.findByText('Old role')).toBeInTheDocument();
   expect(screen.getByText('Closed', { selector: '[data-slot="badge"]' })).toBeInTheDocument();
+});
+
+test('shows the match score, and asks for the best match first when chosen', async () => {
+  const calls = renderPage((url) => {
+    if (url.includes('job-filters')) return filters;
+    return {
+      postings: [
+        posting({ id: 1, matchScore: 85, matchSkills: ['typescript'] }),
+        posting({ id: 2, title: 'Other role', matchScore: 20 }),
+        posting({ id: 3, title: 'Unscored role', matchScore: null }),
+      ],
+    };
+  });
+  expect(await screen.findByText('Match 85')).toBeInTheDocument();
+  expect(screen.getByText('Match 20')).toBeInTheDocument();
+  expect(screen.queryByText(/Match null/)).not.toBeInTheDocument();
+  expect(screen.getByText('Match 85')).toHaveAttribute('title', 'Matches your skills: typescript');
+  fireEvent.click(screen.getByRole('radio', { name: 'Best match' }));
+  await waitFor(() => expect(calls.some((c) => c.url.includes('sort=match'))).toBe(true));
 });
 
 test('saves the edited filters', async () => {

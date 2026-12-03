@@ -29,6 +29,7 @@ const answer = z.object({
               })
               .optional(),
           }),
+          keyword: z.string().optional(),
           'posting-timestamp': z.coerce.number().optional(),
           'expiration-timestamp': z.coerce.number().optional(),
         }),
@@ -65,6 +66,12 @@ function toPosting(job: Job): Posting {
     experienceMax: entry ? 0 : level?.max ? level.max : null,
     deadline: expires ? seoulDate(expires) : null,
     postedAt: posted ? new Date(posted * 1000) : null,
+    // Saramin lists the posting's keywords (often the stack) as one comma-separated string.
+    tags: (job.keyword ?? '')
+      .split(',')
+      .map((word) => decode(word).trim().toLowerCase())
+      .filter((word) => word.length > 0 && word.length <= 30)
+      .slice(0, 8),
   };
 }
 

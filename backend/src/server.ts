@@ -5,7 +5,9 @@ import { createApp } from './app.js';
 import { createHttp } from './collect/http.js';
 import { ADAPTERS } from './collect/index.js';
 import { collectQueue } from './collect/queue.js';
+import { createCareerClient } from './jobs-postings/career.js';
 import { POSTING_ADAPTERS } from './jobs-postings/index.js';
+import { matchQueue } from './jobs-postings/match-queue.js';
 import { postingQueue } from './jobs-postings/queue.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
 import { listenHost, sharedAuth } from './standard/auth.js';
@@ -31,6 +33,14 @@ const server = createApp(pool, { auth, jobsStatus: jobs.status }).listen(port, h
 // Jobs start after the API listens; a start-up failure is logged and the API keeps serving, and a failed start is
 // retried with a new PgBoss a few times (runtime.ts). Every source has its own queue and cron (collect/queue.ts).
 const http = createHttp();
+// The owner's skills come from dev-career-portfolio through shared-ai's service API. Without the service token (a user
+// step) there is no client and the match run only logs that it skipped.
+const career = process.env.AI_SERVICE_TOKEN
+  ? createCareerClient({
+      url: process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111',
+      token: process.env.AI_SERVICE_TOKEN,
+    })
+  : undefined;
 void jobs.start(
   () => new PgBoss(jobBossOptions(databaseUrl)),
   (boss) =>
@@ -39,6 +49,7 @@ void jobs.start(
       [
         ...ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)),
         ...POSTING_ADAPTERS.map((adapter) => postingQueue(pool, adapter, http, logJob)),
+        matchQueue(pool, career, logJob),
       ],
       { mode },
     ),

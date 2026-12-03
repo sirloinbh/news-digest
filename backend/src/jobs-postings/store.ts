@@ -93,9 +93,15 @@ export type PostingRow = {
   closedAt: string | null;
   isNew: boolean;
   tags: string[];
+  matchScore: number | null;
+  matchSkills: string[];
 };
 
-export async function listPostings(db: Db, state: 'open' | 'closed'): Promise<PostingRow[]> {
+export async function listPostings(
+  db: Db,
+  state: 'open' | 'closed',
+  sort: 'new' | 'match' = 'new',
+): Promise<PostingRow[]> {
   const result = await db.query<{
     id: number;
     source: string;
@@ -109,14 +115,18 @@ export async function listPostings(db: Db, state: 'open' | 'closed'): Promise<Po
     closed_at: Date | null;
     is_new: boolean;
     tags: string[];
+    match_score: number | null;
+    match_skills: string[];
   }>(
     `SELECT p.id, s.name AS source, p.url, p.title, p.company, p.location, p.experience, p.deadline,
-            p.first_seen_at, p.closed_at, p.tags, (p.first_seen_at > now() - interval '2 days') AS is_new
+            p.first_seen_at, p.closed_at, p.tags, p.match_score, p.match_skills,
+            (p.first_seen_at > now() - interval '2 days') AS is_new
        FROM job_postings p JOIN sources s ON s.id = p.source_id
       WHERE (p.closed_at IS NULL) = ($1 = 'open')
-      ORDER BY CASE WHEN $1 = 'open' THEN p.first_seen_at ELSE p.closed_at END DESC, p.id DESC
+      ORDER BY CASE WHEN $2 = 'match' THEN p.match_score END DESC NULLS LAST,
+               CASE WHEN $1 = 'open' THEN p.first_seen_at ELSE p.closed_at END DESC, p.id DESC
       LIMIT 200`,
-    [state],
+    [state, sort],
   );
   return result.rows.map((row) => ({
     id: row.id,
@@ -131,5 +141,64 @@ export async function listPostings(db: Db, state: 'open' | 'closed'): Promise<Po
     closedAt: row.closed_at?.toISOString() ?? null,
     isNew: row.is_new,
     tags: row.tags,
+    matchScore: row.match_score,
+    matchSkills: row.match_skills,
   }));
+}
+
+export type OpenPosting = {
+  id: number;
+  title: string;
+  tags: string[];
+  experienceMin: number | null;
+};
+
+/** Every open posting, for the daily match run. */
+export async function listOpenForMatching(db: Db): Promise<OpenPosting[]> {
+  const result = await db.query<{
+    id: number;
+    title: string;
+    tags: string[];
+    experience_min: number | null;
+  }>(
+    'SELECT id, title, tags, experience_min FROM job_postings WHERE closed_at IS NULL ORDER BY id',
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    tags: row.tags,
+    experienceMin: row.experience_min,
+  }));
+}
+
+export async function saveMatches(
+  db: Db,
+  matches: { id: number; score: number; skills: string[] }[],
+): Promise<void> {
+  if (matches.length === 0) return;
+  await db.query(
+    `UPDATE job_postings p SET match_score = x.score, match_skills = x.skills, matched_at = now()
+       FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, score integer, skills jsonb)
+      WHERE p.id = x.id`,
+    [JSON.stringify(matches)],
+  );
+}
+
+export type HighMatch = { id: number; title: string; company: string; url: string; score: number };
+
+/** Open postings seen in the last 3 days with a high score and no delivered push yet. */
+export async function listUnnotifiedHighMatches(db: Db, threshold: number): Promise<HighMatch[]> {
+  const result = await db.query<HighMatch>(
+    `SELECT id, title, company, url, match_score AS score FROM job_postings
+      WHERE closed_at IS NULL AND notified_at IS NULL AND match_score >= $1
+        AND first_seen_at > now() - interval '3 days'
+      ORDER BY match_score DESC, id LIMIT 20`,
+    [threshold],
+  );
+  return result.rows;
+}
+
+export async function markNotified(db: Db, ids: number[]): Promise<void> {
+  if (ids.length === 0) return;
+  await db.query('UPDATE job_postings SET notified_at = now() WHERE id = ANY($1::bigint[])', [ids]);
 }

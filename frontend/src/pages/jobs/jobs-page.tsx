@@ -31,6 +31,9 @@ export type JobPosting = {
   closedAt: string | null;
   isNew: boolean;
   tags: string[];
+  /** 0 to 100 against my skills, or null before the first match run. */
+  matchScore: number | null;
+  matchSkills: string[];
 };
 
 const FILTERS_PATH = '/api/job-filters';
@@ -112,10 +115,12 @@ function FilterForm({ filters }: { filters: JobFilters }) {
   );
 }
 
-function Postings({ state }: { state: 'open' | 'closed' }) {
+const HIGH_MATCH = 70;
+
+function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'match' }) {
   const postings = useApiQuery<{ postings: JobPosting[] }>(
-    apiKey(POSTINGS_PATH, state),
-    `${POSTINGS_PATH}?state=${state}`,
+    apiKey(POSTINGS_PATH, state, sort),
+    `${POSTINGS_PATH}?state=${state}&sort=${sort}`,
   );
   if (postings.isPending) return <LoadingRegion label="Loading postings" />;
   if (postings.isError)
@@ -153,6 +158,18 @@ function Postings({ state }: { state: 'open' | 'closed' }) {
               </ul>
             )}
           </div>
+          {posting.matchScore !== null && !posting.closedAt && (
+            <Badge
+              variant={posting.matchScore >= HIGH_MATCH ? 'success' : 'outline'}
+              title={
+                posting.matchSkills.length > 0
+                  ? `Matches your skills: ${posting.matchSkills.join(', ')}`
+                  : 'No skill of yours is named in this posting'
+              }
+            >
+              Match {posting.matchScore}
+            </Badge>
+          )}
           {posting.closedAt ? (
             <Badge variant="secondary">Closed</Badge>
           ) : posting.isNew ? (
@@ -167,6 +184,7 @@ function Postings({ state }: { state: 'open' | 'closed' }) {
 export function JobsPage() {
   const filters = useApiQuery<JobFilters>(apiKey(FILTERS_PATH), FILTERS_PATH);
   const [state, setState] = useState<'open' | 'closed'>('open');
+  const [sort, setSort] = useState<'new' | 'match'>('new');
   return (
     <section aria-labelledby="jobs-title" className="flex flex-col gap-4">
       <h1 id="jobs-title">Jobs</h1>
@@ -189,7 +207,16 @@ export function JobsPage() {
           { value: 'closed', label: 'Closed' },
         ]}
       />
-      <Postings state={state} />
+      <SegmentedControl
+        label="Order"
+        value={sort}
+        onValueChange={setSort}
+        options={[
+          { value: 'new', label: 'Newest' },
+          { value: 'match', label: 'Best match' },
+        ]}
+      />
+      <Postings state={state} sort={sort} />
       <p className="text-caption text-muted-foreground">
         Powered by Saramin and Work24; Hacker News comments are shown as their first line. Each
         posting links to its source.
