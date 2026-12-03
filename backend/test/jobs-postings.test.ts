@@ -265,7 +265,7 @@ test('new postings are added once, a missing one is closed, and a returning one 
   const pool = await ownDatabase(t);
   const a = posting({ externalId: 'a' });
   const b = posting({ externalId: 'b', url: 'https://jobs.example/b' });
-  const run = (complete = true) => ({ startedAt: new Date(Date.now() + 1000), complete });
+  const run = (complete = true) => ({ startedAt: new Date(Date.now() - 5000), complete });
   assert.deepEqual(
     await savePostings(pool, 's', [a, b], { startedAt: new Date(0), complete: true }),
     {
