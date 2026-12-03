@@ -31,7 +31,12 @@ test('points from different sources are normalized, so 300 on Hacker News equals
     url: 'https://a.example/1',
     score: 300,
   });
-  const other = article({ sourceId: 'dev-to', title: 'a', url: 'https://a.example/2', score: 100 });
+  const other = article({
+    sourceId: 'other-source',
+    title: 'a',
+    url: 'https://a.example/2',
+    score: 100,
+  });
   assert.equal(hotScore(hn, NOW).toFixed(4), hotScore(other, NOW).toFixed(4));
   const small = article({
     sourceId: 'hacker-news',
