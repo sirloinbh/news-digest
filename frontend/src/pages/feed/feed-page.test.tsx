@@ -16,6 +16,7 @@ const item = (over: Partial<FeedItem>): FeedItem => ({
   publishedAt: '2026-12-01T00:00:00Z',
   read: false,
   bookmarked: false,
+  stack: false,
   ...over,
 });
 
@@ -27,9 +28,11 @@ function renderPage(items: (url: string) => FeedItem[]) {
       calls.push({ url, method: init?.method ?? 'GET', body: init?.body as string | undefined });
       const body = url.includes('/api/health')
         ? { status: 'ok' }
-        : url.includes('/state')
-          ? { ok: true }
-          : { items: items(url) };
+        : url.includes('/api/feed-settings')
+          ? { stack: ['react'], muted: ['crypto'] }
+          : url.includes('/state')
+            ? { ok: true }
+            : { items: items(url) };
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
     }),
   );
@@ -103,4 +106,27 @@ test('opening a story marks it read, and the bookmark button toggles the bookmar
 test('shows an empty state when nothing matches', async () => {
   renderPage(() => []);
   expect(await screen.findByText('No stories yet')).toBeInTheDocument();
+});
+
+test('a story about my stack has the badge', async () => {
+  renderPage(() => [item({ stack: true }), item({ id: 2, title: 'Other', stack: false })]);
+  await screen.findByText('Other');
+  expect(screen.getAllByText('My stack')).toHaveLength(1);
+});
+
+test('the stack and muted words load, save as lists and refresh the feed', async () => {
+  const calls = renderPage(() => [item({})]);
+  fireEvent.click(await screen.findByText('Stack and muted words'));
+  const stack = await screen.findByLabelText('My stack (separated by commas)');
+  await waitFor(() => expect(stack).toHaveValue('react'));
+  expect(screen.getByLabelText('Muted words (separated by commas)')).toHaveValue('crypto');
+  fireEvent.change(stack, { target: { value: 'react, rust ,' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save words' }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === 'PUT')).toMatchObject({
+      url: '/api/feed-settings',
+      body: JSON.stringify({ stack: ['react', 'rust'], muted: ['crypto'] }),
+    }),
+  );
+  expect(await screen.findByText('Saved. The feed uses the new words now.')).toBeInTheDocument();
 });
