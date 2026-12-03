@@ -240,7 +240,7 @@ test('refreshing stories groups stored articles, keeps story ids stable and is s
   assert.equal(await refreshStories(pool, NOW), 2);
   const after = await topStories(pool);
   assert.equal(after.length, 2);
-  assert.equal(after[0].id, before[0].id);
+  assert.equal(Number(after[0].id), Number(before[0].id));
   assert.equal(after[0].sourceCount, 2);
   assert.ok(after[0].hotScore > before[0].hotScore);
   const orphans = await pool.query(

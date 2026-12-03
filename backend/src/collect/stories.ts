@@ -29,11 +29,12 @@ export async function refreshStories(db: Db, now = new Date()): Promise<number> 
     [new Date(now.getTime() - WINDOW_DAYS * 86_400_000).toISOString()],
   );
   if (result.rows.length === 0) return 0;
+  // BIGINT may arrive as a string when the pool has no int8 parser (tests); Number() keeps both working.
   const storyOf = new Map<number, number | null>();
   const articles: Ranked[] = result.rows.map((row) => {
-    storyOf.set(row.id, row.story_id);
+    storyOf.set(Number(row.id), row.story_id === null ? null : Number(row.story_id));
     return {
-      id: row.id,
+      id: Number(row.id),
       sourceId: row.source_id,
       url: row.url,
       title: row.title,
@@ -92,7 +93,7 @@ export async function refreshStories(db: Db, now = new Date()): Promise<number> 
         entry.first_seen_at,
       ],
     );
-    entry.story_id = created.rows[0].id;
+    entry.story_id = Number(created.rows[0].id);
   }
   const payload = JSON.stringify(plan);
   await db.query(
