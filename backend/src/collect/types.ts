@@ -1,0 +1,41 @@
+// The adapter interface (#3). Every source returns normalized items; the store, the schedule and the retry rules
+// are shared. Official APIs and RSS only (docs/sources.md): an adapter is added only after its row there says Use.
+
+/** One normalized item. Titles, links and short snippets only: never a full body (AGENTS.project.md). */
+export type Item = {
+  url: string;
+  title: string;
+  author: string | null;
+  publishedAt: Date | null;
+  score: number | null;
+  comments: number | null;
+  tags: string[];
+};
+
+/** What the last fetch of this source learned, sent back so the server can answer 304. */
+export type Conditional = { etag: string | null; lastModified: string | null };
+
+export type HttpResponse = {
+  status: number;
+  body: string;
+  etag: string | null;
+  lastModified: string | null;
+};
+
+/** `get` is the only network access an adapter has, so tests replace it with a fixture. */
+export type Http = {
+  get(url: string, conditional?: Conditional): Promise<HttpResponse>;
+};
+
+type FetchResult =
+  | { notModified: true }
+  | { notModified: false; items: Item[]; etag: string | null; lastModified: string | null };
+
+export type Adapter = {
+  /** Lowercase kebab-case; the row id in `sources` and the queue name suffix. */
+  id: string;
+  name: string;
+  /** Cron in Asia/Seoul. Each source has its own interval (AGENTS.project.md). */
+  cron: string;
+  fetch(http: Http, conditional: Conditional): Promise<FetchResult>;
+};

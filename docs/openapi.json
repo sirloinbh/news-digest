@@ -37,6 +37,46 @@
         }
       }
     },
+    "/api/jobs/status": {
+      "get": {
+        "summary": "Get the background job queues, recent and failed jobs, and schedules",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Sign-in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sign-in service unavailable (on /api/jobs/status also: background jobs not running)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/me": {
       "get": {
         "summary": "Show the signed-in user",
@@ -65,7 +105,7 @@
             }
           },
           "503": {
-            "description": "Sign-in service unavailable",
+            "description": "Sign-in service unavailable (on /api/jobs/status also: background jobs not running)",
             "content": {
               "application/json": {
                 "schema": {
