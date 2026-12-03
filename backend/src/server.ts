@@ -1,21 +1,41 @@
 import { Pool } from 'pg';
+import { PgBoss } from 'pg-boss';
 
 import { createApp } from './app.js';
+import { createHttp } from './collect/http.js';
+import { ADAPTERS } from './collect/index.js';
+import { collectQueue } from './collect/queue.js';
+import { backgroundJobs, shutdownOnce } from './runtime.js';
 import { listenHost, sharedAuth } from './standard/auth.js';
 import { createPool } from './standard/db.js';
+import { jobBossOptions, jobsModeFromEnv, logJob, startJobs } from './standard/jobs.js';
 
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) throw new Error('DATABASE_URL is required');
 // createPool adds the error listeners: a lost connection, idle or inside a transaction, is logged, not a crash.
-const pool = createPool(new Pool({ connectionString: process.env.DATABASE_URL }));
+const pool = createPool(new Pool({ connectionString: databaseUrl }));
 const port = Number(process.env.PORT ?? 3114);
+const mode = jobsModeFromEnv();
+const jobs = backgroundJobs(mode);
 // The shared sign-in: open without AUTH_INTERNAL_URL only in explicit local mode (#667), which also keeps the
 // listener on 127.0.0.1 (listenHost) so another machine on the network cannot reach the open API.
 const auth = sharedAuth();
 const host = listenHost(auth !== undefined);
-const server = createApp(pool, { auth }).listen(port, host, () =>
+const server = createApp(pool, { auth, jobsStatus: jobs.status }).listen(port, host, () =>
   console.log(`API http://${host}:${port}`),
 );
-process.on('SIGTERM', () =>
-  server.close(() => {
-    void pool.end();
-  }),
+// Jobs start after the API listens; a start-up failure is logged and the API keeps serving, and a failed start is
+// retried with a new PgBoss a few times (runtime.ts). Every source has its own queue and cron (collect/queue.ts).
+const http = createHttp();
+void jobs.start(
+  () => new PgBoss(jobBossOptions(databaseUrl)),
+  (boss) =>
+    startJobs(
+      boss,
+      ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)),
+      { mode },
+    ),
 );
+const shutdown = shutdownOnce(server, jobs, pool);
+process.on('SIGTERM', () => void shutdown());
+process.on('SIGINT', () => void shutdown());

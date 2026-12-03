@@ -15,7 +15,10 @@ types.setTypeParser(1082, (value) => value);
 
 // Feature routes live in routes/<feature>.ts as register<Feature>Routes(app, pool) and are added
 // here. Each new route also needs an entry in openapi.ts (`npm run openapi -w backend`).
-export function createApp(pool: Pool, options: { auth?: express.RequestHandler } = {}) {
+export function createApp(
+  pool: Pool,
+  options: { auth?: express.RequestHandler; jobsStatus?: express.RequestHandler } = {},
+) {
   const app = express();
   app.disable('x-powered-by');
   // First, so every request, a 401 from the sign-in included, gets a request ID and one log line (#552).
@@ -28,6 +31,8 @@ export function createApp(pool: Pool, options: { auth?: express.RequestHandler }
   if (options.auth) app.use('/api', options.auth);
   app.get('/api/me', meHandler);
   registerHealthRoutes(app, pool);
+  // Job queues, recent runs and dead letters, behind the sign-in above (ADR-0018).
+  if (options.jobsStatus) app.get('/api/jobs/status', options.jobsStatus);
   app.use('/api', notFound);
   app.use(createErrorHandler({ fields: true })); // fields: a validation 400 also lists the invalid fields by path (#674)
   return app;

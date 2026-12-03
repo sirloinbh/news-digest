@@ -1,0 +1,7 @@
+import { cisaKev } from './sources/cisa-kev.js';
+import { hackerNews } from './sources/hacker-news.js';
+import { kakaoTech } from './sources/kakao-tech.js';
+import type { Adapter } from './types.js';
+
+/** Every source that is on. Add one only after its row in docs/sources.md says Use or Use with conditions. */
+export const ADAPTERS: readonly Adapter[] = [hackerNews, cisaKev, kakaoTech];

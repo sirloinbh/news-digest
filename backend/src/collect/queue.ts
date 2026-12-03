@@ -1,0 +1,64 @@
+import type { Db } from '../routes/shared.js';
+import { HttpError } from '../standard/http.js';
+import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
+import {
+  readConditional,
+  recordFailure,
+  recordNotModified,
+  recordSuccess,
+  saveItems,
+} from './store.js';
+import type { Adapter, Http } from './types.js';
+
+const collectQueueName = (adapter: Adapter) => `collect-${adapter.id}`;
+
+/**
+ * One queue per source with its own cron. A run fetches, stores the new items and records the result on the
+ * `sources` row. One source failing never touches another: each has its own queue, retries and dead letters. A 4xx
+ * other than 429 and 408 ends the job at once (retrying cannot help); everything else retries with the shared backoff.
+ */
+export function collectQueue(db: Db, adapter: Adapter, http: Http, log: JobLog): JobQueue {
+  return {
+    name: collectQueueName(adapter),
+    policy: 'singleton',
+    schedule: adapter.cron,
+    expireInSeconds: 120,
+    async handler() {
+      const source = { id: adapter.id, name: adapter.name };
+      try {
+        const result = await adapter.fetch(http, await readConditional(db, adapter.id));
+        if (result.notModified) {
+          await recordNotModified(db, source);
+          log({ event: 'collect_not_modified', source: adapter.id });
+          return { notModified: true };
+        }
+        const added = await saveItems(db, adapter.id, result.items);
+        await recordSuccess(db, source, {
+          itemCount: result.items.length,
+          etag: result.etag,
+          lastModified: result.lastModified,
+        });
+        log({ event: 'collect_done', source: adapter.id, fetched: result.items.length, added });
+        return { fetched: result.items.length, added };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await recordFailure(db, source, message).catch(() => undefined);
+        log({
+          level: 'error',
+          event: 'collect_failed',
+          source: adapter.id,
+          message: message.slice(0, 200),
+        });
+        if (
+          error instanceof HttpError &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          ![408, 429].includes(error.status)
+        ) {
+          throw new NonRetryable(message);
+        }
+        throw error;
+      }
+    },
+  };
+}

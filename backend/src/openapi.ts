@@ -12,6 +12,11 @@ export const operations: Record<string, Operation> = {
     public: true,
   },
   'GET /api/me': { summary: 'Show the signed-in user', status: [200, 401, 503] },
+  'GET /api/jobs/status': {
+    summary: 'Get the background job queues, recent and failed jobs, and schedules',
+    // 503 also when background jobs are off, still starting, or failed to start.
+    status: [200, 503],
+  },
 };
 
 export const document = buildOpenApi({
@@ -28,7 +33,7 @@ export const document = buildOpenApi({
     401: 'Sign-in required',
     413: 'Request body too large',
     500: 'Server error',
-    503: 'Sign-in service unavailable',
+    503: 'Sign-in service unavailable (on /api/jobs/status also: background jobs not running)',
     429: 'Too many requests',
   },
 });
