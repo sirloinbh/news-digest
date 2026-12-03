@@ -9,12 +9,14 @@ import { registerEconomyRoutes } from './economy/routes.js';
 import { registerFeedRoutes } from './feed/routes.js';
 import { registerJobPostingRoutes } from './jobs-postings/routes.js';
 import type { ApplicationSaver } from './jobs-postings/save.js';
+import { pushLog } from './push.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { createErrorHandler, notFound, requestLog } from './routes/shared.js';
 import { registerSecurityRoutes } from './security-feeds/routes.js';
 import { setInt8Parser } from './standard/db.js';
 import { apiRateLimit } from './standard/rate-limit.js';
 import { registerToolRoutes } from './standard/tools.js';
+import { registerPushRoutes, type SendPush, type VapidConfig } from './standard/web-push.js';
 
 // BIGINT ids come back as numbers, and a value above 2^53 throws (ADR-0025, docs/conventions/pg-ids-and-rows.md).
 setInt8Parser(types);
@@ -31,6 +33,8 @@ export function createApp(
     applicationSaver?: ApplicationSaver;
     /** shared-ai's Ed25519 public key; the AI tools at /internal/tools are served only when it is set. */
     toolsPublicKey?: string;
+    /** Web Push (#42). Without VAPID keys the push routes say it is off. */
+    push?: { vapid?: VapidConfig; send?: SendPush };
   } = {},
 ) {
   const app = express();
@@ -50,6 +54,12 @@ export function createApp(
   registerEconomyRoutes(app, pool);
   registerJobPostingRoutes(app, pool, options.applicationSaver);
   registerSecurityRoutes(app, pool);
+  registerPushRoutes(app, {
+    db: pool,
+    vapid: options.push?.vapid,
+    send: options.push?.send,
+    log: pushLog,
+  });
   // The AI tools are called by shared-ai over the private network, outside /api and the sign-in (docs/ai-tools.md).
   registerToolRoutes(app, {
     app: 'news-digest',
