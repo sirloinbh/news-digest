@@ -39,7 +39,10 @@ export type Point = { code: Indicator['code']; period: string; value: number };
 const answer = z.object({
   StatisticSearch: z
     .object({
-      row: z.array(z.object({ TIME: z.string(), DATA_VALUE: z.string() })).default([]),
+      row: z
+        .array(z.object({ TIME: z.string(), DATA_VALUE: z.string() }))
+        .max(1000)
+        .default([]),
     })
     .optional(),
   RESULT: z.object({ CODE: z.string(), MESSAGE: z.string().optional() }).optional(),

@@ -58,7 +58,8 @@ export function IndicatorsPanel() {
         />
       ))}
       <p className="text-caption text-muted-foreground md:col-span-3">
-        Source: Bank of Korea ECOS. Disclosures below come from 금융감독원 DART.
+        Source: Bank of Korea ECOS. Disclosures below come from DART of the Financial Supervisory
+        Service.
       </p>
     </div>
   );

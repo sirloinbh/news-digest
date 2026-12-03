@@ -98,14 +98,16 @@ export function plainTitle(text: string): string {
 }
 
 const answer = z.object({
-  items: z.array(
-    z.object({
-      title: z.string(),
-      originallink: z.string().optional(),
-      link: z.string().optional(),
-      pubDate: z.string().optional(),
-    }),
-  ),
+  items: z
+    .array(
+      z.object({
+        title: z.string(),
+        originallink: z.string().optional(),
+        link: z.string().optional(),
+        pubDate: z.string().optional(),
+      }),
+    )
+    .max(100),
 });
 
 const httpUrl = (value: string | undefined): string | null => {

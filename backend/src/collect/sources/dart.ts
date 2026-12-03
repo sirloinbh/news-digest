@@ -20,6 +20,7 @@ const answer = z.object({
         stock_code: z.string().optional(),
       }),
     )
+    .max(1000)
     .default([]),
 });
 
@@ -69,7 +70,7 @@ export function dartDisclosures(key: string, now: () => Date = () => new Date())
         items.push({
           url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(row.rcept_no)}`,
           title: `${row.corp_name} ${row.report_nm}`.replace(/\s+/g, ' ').trim().slice(0, 300),
-          author: '금융감독원 DART',
+          author: 'DART (Financial Supervisory Service)',
           publishedAt: receivedAt(row.rcept_dt),
           score: null,
           comments: null,
