@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { parseFeed } from '../rss.js';
 import type { Adapter, Item } from '../types.js';
+import { DART_SOURCE_ID } from './dart.js';
 
 // Korean market news (#28): Hankyung and Maeil RSS (title and link only, docs/sources.md) and the Naver News search
 // API. Decided on #27: this app collects its own economy news; mock-trading keeps its own copy.
@@ -97,14 +98,16 @@ export function plainTitle(text: string): string {
 }
 
 const answer = z.object({
-  items: z.array(
-    z.object({
-      title: z.string(),
-      originallink: z.string().optional(),
-      link: z.string().optional(),
-      pubDate: z.string().optional(),
-    }),
-  ),
+  items: z
+    .array(
+      z.object({
+        title: z.string(),
+        originallink: z.string().optional(),
+        link: z.string().optional(),
+        pubDate: z.string().optional(),
+      }),
+    )
+    .max(100),
 });
 
 const httpUrl = (value: string | undefined): string | null => {
@@ -165,8 +168,9 @@ export function naverNews(keys: { clientId: string; clientSecret: string }): Ada
   };
 }
 
-/** The source ids the Economy tab reads: the feeds and, when its keys are set, Naver. */
+/** The source ids the Economy tab reads: the feeds and, when their keys are set, Naver and the DART disclosures. */
 export const ECONOMY_SOURCES: readonly string[] = [
   ...ECONOMY_FEED_LIST.map((feed) => feed.id),
   NAVER_SOURCE_ID,
+  DART_SOURCE_ID,
 ];

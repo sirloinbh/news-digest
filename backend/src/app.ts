@@ -5,6 +5,7 @@ import { types } from 'pg';
 
 import { tools } from './ai-tools.js';
 import { registerBriefingRoutes } from './briefing/routes.js';
+import { registerEconomyRoutes } from './economy/routes.js';
 import { registerFeedRoutes } from './feed/routes.js';
 import { registerJobPostingRoutes } from './jobs-postings/routes.js';
 import type { ApplicationSaver } from './jobs-postings/save.js';
@@ -46,6 +47,7 @@ export function createApp(
   registerHealthRoutes(app, pool);
   registerFeedRoutes(app, pool);
   registerBriefingRoutes(app, pool);
+  registerEconomyRoutes(app, pool);
   registerJobPostingRoutes(app, pool, options.applicationSaver);
   registerSecurityRoutes(app, pool);
   // The AI tools are called by shared-ai over the private network, outside /api and the sign-in (docs/ai-tools.md).

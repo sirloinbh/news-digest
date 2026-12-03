@@ -8,8 +8,10 @@ import { briefingQueue } from './briefing/queue.js';
 import { createHttp } from './collect/http.js';
 import { ADAPTERS } from './collect/index.js';
 import { collectQueue } from './collect/queue.js';
+import { dartDisclosures } from './collect/sources/dart.js';
 import { naverNews } from './collect/sources/economy-news.js';
 import { createStarHistory, githubRising } from './collect/sources/github-rising.js';
+import { indicatorQueue } from './economy/queue.js';
 import { createCareerClient } from './jobs-postings/career.js';
 import { POSTING_ADAPTERS } from './jobs-postings/index.js';
 import { matchQueue } from './jobs-postings/match-queue.js';
@@ -87,7 +89,7 @@ const career = process.env.AI_SERVICE_TOKEN
       token: process.env.AI_SERVICE_TOKEN,
     })
   : undefined;
-// Naver's news search needs the app's own Client-Id and Secret (a user step, SSM /sirloinbh/news-digest/...). Without
+// Naver's news search needs the app's own Client-Id and Secret (a user step, SSM /sirloinbh/shared/naver-client-*). Without
 // both there is no Naver collector; the Hankyung and Maeil feeds need no key.
 const naverAdapters =
   process.env.NAVER_CLIENT_ID && process.env.NAVER_CLIENT_SECRET
@@ -98,13 +100,16 @@ const naverAdapters =
         }),
       ]
     : [];
+// DART needs a personal key (a user step); without it there is no disclosure collector. ECOS needs its key for the
+// indicator job, which only logs that it skipped without one.
+const dartAdapters = process.env.DART_API_KEY ? [dartDisclosures(process.env.DART_API_KEY)] : [];
 void jobs.start(
   () => new PgBoss(jobBossOptions(databaseUrl)),
   (boss) =>
     startJobs(
       boss,
       [
-        ...[...ADAPTERS, ...naverAdapters].map((adapter) =>
+        ...[...ADAPTERS, ...naverAdapters, ...dartAdapters].map((adapter) =>
           collectQueue(pool, adapter, http, logJob),
         ),
         // Needs the database for the star history, so it is built here and not in the static adapter list.
@@ -130,6 +135,7 @@ void jobs.start(
         criticalQueue(pool, logJob),
         alertQueue(pool, alertReader, reposFromEnv(process.env.SECURITY_REPOS), logJob),
         ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
+        indicatorQueue(pool, process.env.ECOS_API_KEY, http, logJob),
         ...summaries,
         // No push channel yet (#42): the briefing is stored and shown on its page; the push joins when it exists.
         briefingQueue(pool, logJob, { cron: process.env.BRIEFING_CRON }),

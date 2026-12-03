@@ -44,6 +44,11 @@ export const operations: Record<string, Operation> = {
     body: ['StoryState', stateBody],
     status: [200, 400, 404],
   },
+  'GET /api/economy/indicators': {
+    summary:
+      'Get the key economy indicators (base rate, KRW per USD, consumer prices) with the latest value and the change from the one before; values are null until the first run with an ECOS key',
+    status: [200],
+  },
   'GET /api/job-postings': {
     summary:
       'List open or closed job postings, newest first or best match first (at most 200), with the match score',
