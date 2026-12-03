@@ -36,6 +36,8 @@ services:
       SHARED_AI_URL: ${SHARED_AI_URL:-}
       SHARED_AI_SERVICE_TOKEN: ${SHARED_AI_SERVICE_TOKEN:-}
       NEWS_AI_DAILY_TOKENS: ${NEWS_AI_DAILY_TOKENS:-60000}
+      # Morning briefing time (cron, Asia/Seoul, #7). Empty: 07:30.
+      BRIEFING_CRON: ${BRIEFING_CRON:-}
       # Service token for shared-ai's /api/service/tools (job match scores, #18). Empty: no match scores.
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://shared-ai-api:3111}
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}

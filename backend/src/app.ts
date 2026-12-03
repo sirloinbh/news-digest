@@ -3,6 +3,8 @@ import express from 'express';
 import type { Pool } from 'pg';
 import { types } from 'pg';
 
+import { tools } from './ai-tools.js';
+import { registerBriefingRoutes } from './briefing/routes.js';
 import { registerFeedRoutes } from './feed/routes.js';
 import { registerJobPostingRoutes } from './jobs-postings/routes.js';
 import type { ApplicationSaver } from './jobs-postings/save.js';
@@ -11,6 +13,7 @@ import { createErrorHandler, notFound, requestLog } from './routes/shared.js';
 import { registerSecurityRoutes } from './security-feeds/routes.js';
 import { setInt8Parser } from './standard/db.js';
 import { apiRateLimit } from './standard/rate-limit.js';
+import { registerToolRoutes } from './standard/tools.js';
 
 // BIGINT ids come back as numbers, and a value above 2^53 throws (ADR-0025, docs/conventions/pg-ids-and-rows.md).
 setInt8Parser(types);
@@ -25,6 +28,8 @@ export function createApp(
     auth?: express.RequestHandler;
     jobsStatus?: express.RequestHandler;
     applicationSaver?: ApplicationSaver;
+    /** shared-ai's Ed25519 public key; the AI tools at /internal/tools are served only when it is set. */
+    toolsPublicKey?: string;
   } = {},
 ) {
   const app = express();
@@ -40,8 +45,17 @@ export function createApp(
   app.get('/api/me', meHandler);
   registerHealthRoutes(app, pool);
   registerFeedRoutes(app, pool);
+  registerBriefingRoutes(app, pool);
   registerJobPostingRoutes(app, pool, options.applicationSaver);
   registerSecurityRoutes(app, pool);
+  // The AI tools are called by shared-ai over the private network, outside /api and the sign-in (docs/ai-tools.md).
+  registerToolRoutes(app, {
+    app: 'news-digest',
+    tools,
+    pool,
+    publicKey: options.toolsPublicKey,
+    requireBinding: true,
+  });
   // Job queues, recent runs and dead letters, behind the sign-in above (ADR-0018).
   if (options.jobsStatus) app.get('/api/jobs/status', options.jobsStatus);
   app.use('/api', notFound);

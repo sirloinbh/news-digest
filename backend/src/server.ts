@@ -4,6 +4,7 @@ import { PgBoss } from 'pg-boss';
 import { createSharedAi } from './ai/shared-ai.js';
 import { summaryQueue } from './ai/summaries.js';
 import { createApp } from './app.js';
+import { briefingQueue } from './briefing/queue.js';
 import { createHttp } from './collect/http.js';
 import { ADAPTERS } from './collect/index.js';
 import { collectQueue } from './collect/queue.js';
@@ -45,11 +46,12 @@ const applicationSaver = process.env.AI_SERVICE_TOKEN
       token: process.env.AI_SERVICE_TOKEN,
     })
   : undefined;
-const server = createApp(pool, { auth, jobsStatus: jobs.status, applicationSaver }).listen(
-  port,
-  host,
-  () => console.log(`API http://${host}:${port}`),
-);
+const server = createApp(pool, {
+  auth,
+  jobsStatus: jobs.status,
+  applicationSaver,
+  toolsPublicKey: process.env.AI_TOOLS_PUBLIC_KEY,
+}).listen(port, host, () => console.log(`API http://${host}:${port}`));
 // Jobs start after the API listens; a start-up failure is logged and the API keeps serving, and a failed start is
 // retried with a new PgBoss a few times (runtime.ts). Every source has its own queue and cron (collect/queue.ts).
 const http = createHttp();
@@ -103,6 +105,8 @@ void jobs.start(
         alertQueue(pool, alertReader, reposFromEnv(process.env.SECURITY_REPOS), logJob),
         ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
         ...summaries,
+        // No push channel yet (#42): the briefing is stored and shown on its page; the push joins when it exists.
+        briefingQueue(pool, logJob, { cron: process.env.BRIEFING_CRON }),
       ],
       { mode },
     ),
