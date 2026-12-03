@@ -32,6 +32,11 @@ export const operations: Record<string, Operation> = {
     query: advisoriesQuery,
     status: [200, 400],
   },
+  'GET /api/security/alerts': {
+    summary:
+      'Show the open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, and a 30-day trend',
+    status: [200],
+  },
   'GET /api/security/dependencies': {
     summary:
       'List the open vulnerabilities in the installed npm packages of my repos, by repo, most severe first',

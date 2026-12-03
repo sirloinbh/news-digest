@@ -35,7 +35,14 @@ function renderPage(handler: (url: string) => unknown) {
     'fetch',
     vi.fn((url: string) => {
       calls.push(url);
-      return Promise.resolve(new Response(JSON.stringify(handler(url)), { status: 200 }));
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url.includes('/alerts') ? { totals: {}, repos: [], trend: [] } : handler(url),
+          ),
+          { status: 200 },
+        ),
+      );
     }),
   );
   render(

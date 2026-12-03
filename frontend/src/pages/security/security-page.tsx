@@ -7,6 +7,7 @@ import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
 import { SegmentedControl } from '../../components/ui/segmented-control';
 import { apiKey, useApiQuery } from '../../lib/query';
+import { AlertsPanel } from './alerts-panel';
 
 type Severity = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
 export type Advisory = {
@@ -217,6 +218,8 @@ export function SecurityPage() {
         Security news and npm advisories, with one severity scale for every source. An advisory is
         marked Exploited when the CISA list of known exploited vulnerabilities has its CVE.
       </p>
+      <h2>Alerts in my repos</h2>
+      <AlertsPanel />
       <h2>Advisories</h2>
       <SegmentedControl
         label="Severity"
