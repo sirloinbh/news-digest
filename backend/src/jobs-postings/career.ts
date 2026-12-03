@@ -5,7 +5,7 @@ import { HttpError } from '../standard/http.js';
 // The owner's skills and experience, read through shared-ai's read-only tools (/api/service/tools, #18). The service
 // token is sent only in the Authorization header and is never logged or stored.
 
-export type Skill = { name: string; proficiency: number };
+type Skill = { name: string; proficiency: number };
 export type Profile = { skills: Skill[]; years: number | null };
 
 const TIMEOUT_MS = 15_000;
@@ -13,7 +13,9 @@ const skill = z.object({ name: z.string(), proficiency: z.coerce.number().min(0)
 const career = z.object({ startDate: z.string(), endDate: z.string().nullable().optional() });
 // The tool answers `{ result: rows }` and the service wraps it again as `{ result }`, so accept both shapes.
 const rows = <T extends z.ZodType>(item: T) =>
-  z.object({ result: z.union([z.array(item), z.object({ result: z.array(item) })]) });
+  z.object({
+    result: z.union([z.array(item).max(500), z.object({ result: z.array(item).max(500) })]),
+  });
 
 export type CareerClient = { profile(today?: Date): Promise<Profile> };
 
