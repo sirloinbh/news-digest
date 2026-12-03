@@ -3,6 +3,7 @@ import { cisaKev } from './sources/cisa-kev.js';
 import { devTo } from './sources/dev-to.js';
 import { hackerNews } from './sources/hacker-news.js';
 import { kakaoTech } from './sources/kakao-tech.js';
+import { KOREAN_ADAPTERS } from './sources/korean-feeds.js';
 import { lobsters } from './sources/lobsters.js';
 import type { Adapter } from './types.js';
 
@@ -13,6 +14,7 @@ export const ADAPTERS: readonly Adapter[] = [
   kakaoTech,
   lobsters,
   devTo,
+  ...KOREAN_ADAPTERS,
   theHackerNews,
   bleepingComputer,
 ];
