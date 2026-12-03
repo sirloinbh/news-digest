@@ -56,10 +56,11 @@ const server = createApp(pool, {
 // Jobs start after the API listens; a start-up failure is logged and the API keeps serving, and a failed start is
 // retried with a new PgBoss a few times (runtime.ts). Every source has its own queue and cron (collect/queue.ts).
 const http = createHttp();
-// Summaries go through shared-ai with this app's service token. Without both values the summary job is off and the
-// feed shows original titles (#5). The daily budget is in estimated tokens.
-const aiUrl = process.env.SHARED_AI_URL;
-const aiToken = process.env.SHARED_AI_SERVICE_TOKEN;
+// Summaries go through shared-ai with this app's service token (AI_SERVICE_URL and AI_SERVICE_TOKEN, the same pair the
+// match run and the save route use). Without the token the summary job is off and the feed shows original titles (#5).
+// The daily budget is in estimated tokens.
+const aiUrl = process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111';
+const aiToken = process.env.AI_SERVICE_TOKEN;
 const summaries =
   aiUrl && aiToken
     ? [
