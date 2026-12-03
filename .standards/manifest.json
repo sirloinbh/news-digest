@@ -1,5 +1,5 @@
 {
-  "centralSha": "c2b895412f638d137cb9411c894c48a1d7b1966e",
+  "centralSha": "5c47107e1fcfa72f7c8e29f1c3efe1533c302713",
   "profile": "app",
   "project": "news-digest",
   "files": {
@@ -361,7 +361,7 @@
     },
     "backend/src/standard/web-push.ts": {
       "mode": "full",
-      "sha256": "85f41bf90351c020a98563e1722cc1dc6a8d1a2800c39119455ab92731e6fdf7",
+      "sha256": "2dfefeedf3beeb9219ee12ca5481fe2731402b321cb88837fb03e09ad35cc3bf",
       "source": "templates/web-push/backend/src/standard/web-push.ts"
     },
     "backend/test/standard-api.test.ts": {
@@ -1528,7 +1528,7 @@
     },
     "knip.json": {
       "mode": "full",
-      "sha256": "4b02f26cbd0610abdd41ac05e7c18181a5b1e72408a740629f51ff56324c95b1",
+      "sha256": "16c0278ef6996850c01fd37ed8b47bbd14bbfc450e6a17b99c5b72ca50b69662",
       "source": "templates/app/knip.json"
     },
     "LICENSE": {
