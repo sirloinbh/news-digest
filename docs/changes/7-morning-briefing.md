@@ -5,4 +5,4 @@
 - Page: `/briefing` ("Briefing" in the menu) shows the stored briefing by topic with summaries and source names.
 - `backend/src/ai-tools.ts` and the first use of `registerToolRoutes`: the read-only tool `today_summary` (the top stories per topic) for the daysofme home page (project-standards#1312). The routes are served only when `AI_TOOLS_PUBLIC_KEY` is set (it already is in `compose.yaml`), and `requireBinding` is on. The shared-ai side (listing this app and its scope `news-digest:read`) is a user step of the deploy.
 - Tests: the briefing keeps 3 stories a topic and is made once a day; the job's push rules (no channel, failure, delivered, already pushed); the route and the tool. Database tests run when `TEST_DATABASE_URL` is set (CI).
-- Left open on #7: the push itself ("a briefing push arrives at the set time and opens the page") waits for #42's channel; a follow-up card is registered for it.
+- #7 stays open for the push; its card is #51 (blocked by #42).
