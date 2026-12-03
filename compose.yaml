@@ -35,6 +35,9 @@ services:
       # Naver news search for the Economy tab (#28). Both empty: no Naver collector.
       NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
       NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
+      # DART disclosures and ECOS indicators for the Economy tab (#29). Empty: that collector is off.
+      DART_API_KEY: ${DART_API_KEY:-}
+      ECOS_API_KEY: ${ECOS_API_KEY:-}
       NEWS_AI_DAILY_TOKENS: ${NEWS_AI_DAILY_TOKENS:-60000}
       # Morning briefing time (cron, Asia/Seoul, #7). Empty: 07:30.
       BRIEFING_CRON: ${BRIEFING_CRON:-}

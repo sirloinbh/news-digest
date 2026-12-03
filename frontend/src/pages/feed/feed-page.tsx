@@ -18,6 +18,7 @@ import { healthText, useHealth } from '../../health';
 import { apiKey, useApiMutation, useApiQuery } from '../../lib/query';
 import { useNotice } from '../../lib/use-notice';
 import { cn } from '../../lib/utils';
+import { IndicatorsPanel } from './indicators-panel';
 
 export type FeedItem = {
   id: number;
@@ -259,6 +260,7 @@ export function FeedPage() {
         }}
         options={TABS}
       />
+      {topic === 'economy' && <IndicatorsPanel />}
       <div className="flex flex-col gap-2">
         <Label htmlFor="feed-search">Search titles and summaries</Label>
         <Input
