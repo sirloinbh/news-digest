@@ -263,7 +263,7 @@ async function ownDatabase(t: TestContext) {
     '005_job_postings.sql',
     '006_job_posting_tags.sql',
     '007_job_match.sql',
-    '011_job_posting_saved.sql',
+    '012_job_posting_saved.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
