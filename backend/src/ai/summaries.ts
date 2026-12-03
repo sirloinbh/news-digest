@@ -31,8 +31,9 @@ export async function summarizeTop(
     `SELECT s.id, s.url,
             (SELECT string_agg(DISTINCT src.name, ', ') FROM articles a JOIN sources src ON src.id = a.source_id
               WHERE a.story_id = s.id) AS sources
-       FROM (SELECT id, url FROM stories ORDER BY hot_score DESC, published_at DESC NULLS LAST, id LIMIT $1) s
+       FROM (SELECT id, url, hot_score, published_at FROM stories ORDER BY hot_score DESC, published_at DESC NULLS LAST, id LIMIT $1) s
       WHERE NOT EXISTS (SELECT 1 FROM story_summaries m WHERE m.story_id = s.id)
+      ORDER BY s.hot_score DESC, s.published_at DESC NULLS LAST, s.id
       LIMIT $2`,
     [TOP_COUNT, PER_RUN],
   );
