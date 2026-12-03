@@ -4,7 +4,7 @@ import type { JobLog, JobQueue } from '../standard/jobs.js';
 import { LimitReached, type SharedAi } from './shared-ai.js';
 
 /** Only the hottest stories get a summary (AGENTS.project.md "Budgets"). */
-export const TOP_COUNT = 20;
+const TOP_COUNT = 20;
 /** A run summarizes at most this many stories, so one run stays short and a failing service is not hammered. */
 const PER_RUN = 8;
 /** Worst case for one call, checked against the budget before it is made. */

@@ -3,7 +3,7 @@
 
 export type Fetch = typeof fetch;
 
-export type SummaryResult = { summary: string; tags: string[]; model: string };
+type SummaryResult = { summary: string; tags: string[]; model: string };
 
 /** Thrown when shared-ai says the monthly limit is reached: the caller stops for the day instead of retrying. */
 export class LimitReached extends Error {
@@ -24,9 +24,9 @@ export type SharedAi = {
 const TIMEOUT_MS = 90_000;
 const MODEL_LABEL = 'shared-ai';
 /** Rough estimate for the budget: Korean and English text average about 3 characters a token. */
-export const estimateTokens = (text: string) => Math.ceil(text.length / 3);
+const estimateTokens = (text: string) => Math.ceil(text.length / 3);
 
-export function summaryPrompt(input: { title: string; url: string; sources: string[] }): string {
+function summaryPrompt(input: { title: string; url: string; sources: string[] }): string {
   return [
     'Summarize this news item for a Korean developer. Do not use any tools. Only the title and link are known, so',
     'do not invent facts: say what the title tells and why it may matter.',
