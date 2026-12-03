@@ -95,6 +95,8 @@ export type PostingRow = {
   tags: string[];
   matchScore: number | null;
   matchSkills: string[];
+  /** The id of the application this posting became in dev-career-portfolio (#19), or null. */
+  savedApplicationId: number | null;
 };
 
 export async function listPostings(
@@ -117,9 +119,10 @@ export async function listPostings(
     tags: string[];
     match_score: number | null;
     match_skills: string[];
+    saved_application_id: number | null;
   }>(
     `SELECT p.id, s.name AS source, p.url, p.title, p.company, p.location, p.experience, p.deadline,
-            p.first_seen_at, p.closed_at, p.tags, p.match_score, p.match_skills,
+            p.first_seen_at, p.closed_at, p.tags, p.match_score, p.match_skills, p.saved_application_id,
             (p.first_seen_at > now() - interval '2 days') AS is_new
        FROM job_postings p JOIN sources s ON s.id = p.source_id
       WHERE (p.closed_at IS NULL) = ($1 = 'open')
@@ -143,7 +146,49 @@ export async function listPostings(
     tags: row.tags,
     matchScore: row.match_score,
     matchSkills: row.match_skills,
+    savedApplicationId: row.saved_application_id,
   }));
+}
+
+export type SavablePosting = {
+  id: number;
+  url: string;
+  title: string;
+  company: string;
+  deadline: string | null;
+  savedApplicationId: number | null;
+};
+
+export async function readPosting(db: Db, id: number): Promise<SavablePosting | null> {
+  const result = await db.query<{
+    id: number;
+    url: string;
+    title: string;
+    company: string;
+    deadline: string | null;
+    saved_application_id: number | null;
+  }>(
+    'SELECT id, url, title, company, deadline, saved_application_id FROM job_postings WHERE id = $1',
+    [id],
+  );
+  const row = result.rows[0];
+  return row
+    ? {
+        id: row.id,
+        url: row.url,
+        title: row.title,
+        company: row.company,
+        deadline: row.deadline,
+        savedApplicationId: row.saved_application_id,
+      }
+    : null;
+}
+
+export async function markSaved(db: Db, id: number, applicationId: number): Promise<void> {
+  await db.query(
+    'UPDATE job_postings SET saved_application_id = $2, saved_at = now() WHERE id = $1',
+    [id, applicationId],
+  );
 }
 
 export type OpenPosting = {

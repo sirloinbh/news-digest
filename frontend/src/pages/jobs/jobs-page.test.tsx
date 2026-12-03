@@ -20,6 +20,7 @@ const posting = (over: Partial<JobPosting>): JobPosting => ({
   tags: [],
   matchScore: null,
   matchSkills: [],
+  savedApplicationId: null,
   ...over,
 });
 
@@ -110,4 +111,26 @@ test('refuses years that are not a whole number', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
   expect(await screen.findByText(/whole number/)).toBeInTheDocument();
   expect(calls.some((c) => c.init?.method === 'PUT')).toBe(false);
+});
+
+test('Save asks first, posts the save request once confirmed, and a saved posting shows a Saved badge', async () => {
+  const calls = renderPage((url, init) => {
+    if (url.includes('job-filters')) return filters;
+    if (init?.method === 'POST') return { applicationId: 9, duplicate: false };
+    return {
+      postings: [posting({}), posting({ id: 2, title: 'Done role', savedApplicationId: 4 })],
+    };
+  });
+  expect(await screen.findByText('Backend developer')).toBeInTheDocument();
+  expect(screen.getByText('Saved')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save to applications' }));
+  expect(await screen.findByText('Save to your applications?')).toBeInTheDocument();
+  expect(calls.some((c) => c.init?.method === 'POST')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(
+      calls.some((c) => c.url.endsWith('/api/job-postings/1/save') && c.init?.method === 'POST'),
+    ).toBe(true),
+  );
+  expect(await screen.findByText('Saved as a draft in your applications.')).toBeInTheDocument();
 });

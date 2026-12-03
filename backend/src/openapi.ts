@@ -20,6 +20,11 @@ export const operations: Record<string, Operation> = {
     query: postingsQuery,
     status: [200, 400],
   },
+  'POST /api/job-postings/:id/save': {
+    summary:
+      'Save a job posting as an application draft in dev-career-portfolio; a posting saved before returns the same application',
+    status: [200, 400, 404, 502, 503],
+  },
   'GET /api/job-filters': { summary: 'Get the job posting filters', status: [200] },
   'PUT /api/job-filters': {
     summary: 'Replace the job posting filters (keywords, region, years of experience)',
