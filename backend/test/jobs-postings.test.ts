@@ -92,6 +92,7 @@ test('the Saramin adapter reads postings, converts the deadline to a Seoul date 
   const [first, second] = result.postings;
   assert.equal(first.externalId, '501');
   assert.equal(first.company, 'Acme');
+  assert.equal(first.location, '서울 > 강남구');
   assert.equal(first.deadline, '2026-01-01');
   assert.equal(first.postedAt?.toISOString(), '2025-12-02T08:00:00.000Z');
   assert.equal(first.experienceMin, 3);

@@ -37,6 +37,14 @@ const answer = z.object({
   }),
 });
 
+// The API sends HTML entities in names (`서울 &gt; 강남구`); decode the few that appear.
+const decode = (text: string) =>
+  text
+    .replaceAll('&gt;', '>')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&amp;', '&');
+
 type Job = z.infer<typeof answer>['jobs']['job'][number];
 
 function toPosting(job: Job): Posting {
@@ -48,9 +56,9 @@ function toPosting(job: Job): Posting {
   return {
     externalId: String(job.id),
     url: job.url,
-    title: job.position.title.slice(0, 300),
-    company: job.company.detail.name.slice(0, 120),
-    location: job.position.location?.name.slice(0, 120) ?? null,
+    title: decode(job.position.title).slice(0, 300),
+    company: decode(job.company.detail.name).slice(0, 120),
+    location: decode(job.position.location?.name ?? '').slice(0, 120) || null,
     experience: level?.name?.slice(0, 60) ?? null,
     experienceMin: level?.min === undefined ? null : level.min,
     experienceMax: entry ? 0 : level?.max ? level.max : null,
