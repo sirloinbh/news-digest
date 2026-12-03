@@ -319,11 +319,11 @@ test('a fixture lockfile with a known vulnerable version marks the advisory as a
   assert.deepEqual(
     repos[0].findings.map((f) => [f.package, f.osvId, f.severity, f.dev, f.summary]),
     [
-      ['left-pad', 'GHSA-1', 'high', false, 'About GHSA-1'],
       ['@scope/tool', 'GHSA-3', 'high', true, 'About GHSA-3'],
+      ['left-pad', 'GHSA-1', 'high', false, 'About GHSA-1'],
     ],
   );
-  assert.equal(repos[0].findings[0].url, 'https://osv.dev/vulnerability/GHSA-1');
+  assert.equal(repos[0].findings[1].url, 'https://osv.dev/vulnerability/GHSA-1');
 });
 
 test('a finding that is gone from a fresh lockfile is resolved, and one in an unread repo is kept', async (t) => {
