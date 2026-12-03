@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
 import { feedQuery, stateBody } from '../src/feed/routes.js';
+import { keywordPattern, settingsSchema } from '../src/feed/settings.js';
 
 // The feed query and its read and bookmark state (#6). Made-up stories only.
 
@@ -57,6 +58,7 @@ async function ownDatabase(t: TestContext) {
     '004_stories.sql',
     '011_summaries.sql',
     '014_story_state.sql',
+    '017_feed_settings.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -96,6 +98,7 @@ type Item = {
   sources: string[];
   read: boolean;
   bookmarked: boolean;
+  stack: boolean;
 };
 
 test('tabs, search, read and bookmark state work over the API', async (t) => {
@@ -169,4 +172,96 @@ test('tabs, search, read and bookmark state work over the API', async (t) => {
   assert.deepEqual([first.read, first.bookmarked], [false, true]);
   assert.equal((await put(999, { read: true })).status, 404);
   assert.equal((await put(1, {})).status, 400);
+});
+
+test('keyword patterns match whole ASCII words and Korean text anywhere', () => {
+  assert.equal(keywordPattern([]), null);
+  assert.equal(keywordPattern(['react']), '(^|[^[:alnum:]])(react)([^[:alnum:]]|$)');
+  assert.equal(
+    keywordPattern(['node.js', '리액트']),
+    String.raw`(^|[^[:alnum:]])(node\.js)([^[:alnum:]]|$)|리액트`,
+  );
+  assert.equal(settingsSchema.safeParse({ stack: ['bad;word'], muted: [] }).success, false);
+  assert.equal(
+    settingsSchema.safeParse({ stack: ['c++', 'C#', '리액트 네이티브'], muted: [] }).success,
+    true,
+  );
+  assert.deepEqual(settingsSchema.parse({ stack: ['React', 'react', ' Vite '], muted: [] }).stack, [
+    'react',
+    'Vite',
+  ]);
+});
+
+test('stories about my stack get the badge and rank higher, and muted words hide a story', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const extra: [string, number][] = [
+    ['React 20 is out', 7],
+    ['Crypto token pumps', 7.5],
+    ['Reactor design notes', 6.9],
+  ];
+  for (const [i, [title, hot]] of extra.entries()) {
+    const story = await pool.query<{ id: number }>(
+      'INSERT INTO stories (title, url, hot_score) VALUES ($1, $2, $3) RETURNING id',
+      [title, `https://b.example/${i}`, hot],
+    );
+    await pool.query(
+      "INSERT INTO articles (source_id, url, url_key, title, story_id) VALUES ('hacker-news', $1, $2, $3, $4)",
+      [`https://b.example/${i}`, `b.example/${i}`, title, story.rows[0].id],
+    );
+  }
+  const server = createApp(pool).listen(0);
+  t.after(() => void server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (path: string, init?: RequestInit) => {
+    const res = await fetch(base + path, {
+      headers: { 'content-type': 'application/json' },
+      ...init,
+    });
+    return { status: res.status, body: (await res.json()) as { items?: Item[]; stack?: string[] } };
+  };
+  const titles = async (query = '') =>
+    (await call(`/api/feed${query}`)).body.items!.map((i) => i.title);
+
+  // The default stack has "react": 7 x 1.5 outranks 9, and "Reactor" is not the word react.
+  assert.equal((await call('/api/feed-settings')).body.stack?.includes('typescript'), true);
+  const dev = (await call('/api/feed')).body.items!;
+  assert.deepEqual(
+    dev.map((i) => [i.title, i.stack]),
+    [
+      ['React 20 is out', true],
+      ['Rust 2.0 released', false],
+      ['100% fast_build tips', false],
+      ['Crypto token pumps', false],
+      ['Reactor design notes', false],
+    ],
+  );
+
+  // Mute: hidden in the feed, still there when bookmarked; the stack list can be emptied.
+  const saved = await call('/api/feed-settings', {
+    method: 'PUT',
+    body: JSON.stringify({ stack: [], muted: ['crypto'] }),
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await titles(), [
+    'Rust 2.0 released',
+    '100% fast_build tips',
+    'React 20 is out',
+    'Reactor design notes',
+  ]);
+  const crypto = dev.find((i) => i.title === 'Crypto token pumps')!;
+  await call(`/api/feed/${crypto.id}/state`, {
+    method: 'PUT',
+    body: JSON.stringify({ bookmarked: true }),
+  });
+  assert.deepEqual(await titles('?bookmarked=true'), ['Crypto token pumps']);
+  assert.equal(
+    (
+      await call('/api/feed-settings', {
+        method: 'PUT',
+        body: JSON.stringify({ stack: ['x;y'], muted: [] }),
+      })
+    ).status,
+    400,
+  );
 });

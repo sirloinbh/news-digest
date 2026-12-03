@@ -7,7 +7,11 @@ test('shows the server status from /api/health', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(() =>
-      Promise.resolve(new Response(JSON.stringify({ status: 'ok', items: [] }), { status: 200 })),
+      Promise.resolve(
+        new Response(JSON.stringify({ status: 'ok', items: [], stack: [], muted: [] }), {
+          status: 200,
+        }),
+      ),
     ),
   );
   render(<App />);

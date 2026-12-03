@@ -1,4 +1,5 @@
 import type { Db } from '../routes/shared.js';
+import { keywordPattern, readSettings } from './settings.js';
 import { NON_DEV_SOURCES, type Topic, topicSources } from './topics.js';
 
 export type FeedItem = {
@@ -13,6 +14,8 @@ export type FeedItem = {
   publishedAt: string | null;
   read: boolean;
   bookmarked: boolean;
+  /** True when the title, summary or tags mention one of my stack keywords. */
+  stack: boolean;
 };
 
 export type FeedQuery = {
@@ -35,7 +38,11 @@ type Row = {
   published_at: Date | null;
   read_at: Date | null;
   bookmarked_at: Date | null;
+  stack: boolean;
 };
+
+/** A story about my stack ranks as if it were this much hotter. */
+const STACK_BOOST = 1.5;
 
 /** Escapes `%`, `_` and `\` so a search term is matched literally by ILIKE. */
 const likePattern = (term: string) => `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -51,6 +58,13 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
     params.push(value);
     return `$${params.length}`;
   };
+  const settings = await readSettings(db);
+  const stackPattern = keywordPattern(settings.stack);
+  const mutedPattern = keywordPattern(settings.muted);
+  // What the stack and mute keywords are matched against: the title, the Korean summary and its tags.
+  const text =
+    "(s.title || ' ' || COALESCE(m.summary_ko, '') || ' ' || COALESCE(m.tags::text, ''))";
+  const stackTest = stackPattern ? `${text} ~* ${add(stackPattern)}` : 'FALSE';
   const where: string[] = [];
   if (query.topic === 'dev') {
     where.push(
@@ -66,19 +80,22 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
     where.push(`(s.title ILIKE ${pattern} OR m.summary_ko ILIKE ${pattern})`);
   }
   if (query.bookmarked) where.push('st.bookmarked_at IS NOT NULL');
+  // A muted keyword hides a story everywhere except in the bookmarked view, so a saved story never disappears.
+  else if (mutedPattern) where.push(`NOT (${text} ~* ${add(mutedPattern)})`);
   if (query.unread) where.push('st.read_at IS NULL');
   const limit = add(query.limit);
   const offset = add(query.offset);
   const result = await db.query<Row>(
     `SELECT s.id, s.title, s.url, m.summary_ko, m.tags AS summary_tags, s.hot_score, s.published_at,
-            st.read_at, st.bookmarked_at,
+            st.read_at, st.bookmarked_at, (${stackTest}) AS stack,
             (SELECT array_agg(DISTINCT src.name ORDER BY src.name) FROM articles a JOIN sources src ON src.id = a.source_id
               WHERE a.story_id = s.id) AS sources
        FROM stories s
        LEFT JOIN story_summaries m ON m.story_id = s.id
        LEFT JOIN story_state st ON st.story_id = s.id
       WHERE ${where.join(' AND ')}
-      ORDER BY s.hot_score DESC, s.published_at DESC NULLS LAST, s.id
+      ORDER BY s.hot_score * (CASE WHEN ${stackTest} THEN ${STACK_BOOST} ELSE 1 END) DESC,
+               s.published_at DESC NULLS LAST, s.id
       LIMIT ${limit} OFFSET ${offset}`,
     params,
   );
@@ -93,6 +110,7 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
     publishedAt: row.published_at ? row.published_at.toISOString() : null,
     read: row.read_at !== null,
     bookmarked: row.bookmarked_at !== null,
+    stack: row.stack,
   }));
 }
 

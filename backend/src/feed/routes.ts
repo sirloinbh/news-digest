@@ -2,6 +2,7 @@ import type express from 'express';
 import { z } from 'zod/v4';
 
 import type { Db } from '../routes/shared.js';
+import { readSettings, saveSettings, settingsSchema } from './settings.js';
 import { listFeed, setStoryState } from './store.js';
 import { TOPICS } from './topics.js';
 
@@ -25,6 +26,12 @@ export const stateBody = z
 export function registerFeedRoutes(app: express.Express, pool: Db) {
   app.get('/api/feed', async (req, res) => {
     res.json({ items: await listFeed(pool, feedQuery.parse(req.query)) });
+  });
+  app.get('/api/feed-settings', async (_req, res) => {
+    res.json(await readSettings(pool));
+  });
+  app.put('/api/feed-settings', async (req, res) => {
+    res.json(await saveSettings(pool, settingsSchema.parse(req.body)));
   });
   app.put('/api/feed/:id/state', async (req, res) => {
     const id = z.coerce.number().int().positive().parse(req.params.id);

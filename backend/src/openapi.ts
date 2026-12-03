@@ -3,6 +3,7 @@
 // writes docs/openapi.json; a test fails when it is out of date or when the table and the routes differ.
 import { briefingQuery } from './briefing/routes.js';
 import { feedQuery, stateBody } from './feed/routes.js';
+import { settingsSchema } from './feed/settings.js';
 import { filtersSchema, postingsQuery } from './jobs-postings/routes.js';
 import { advisoriesQuery } from './security-feeds/routes.js';
 import { buildOpenApi, type Operation } from './standard/openapi.js';
@@ -26,6 +27,16 @@ export const operations: Record<string, Operation> = {
     summary:
       'List the hottest stories of a topic (developer, security or economy) with the Korean summary and the read and bookmark state; search, bookmarked and unread filters, 30 per page',
     query: feedQuery,
+    status: [200, 400],
+  },
+  'GET /api/feed-settings': {
+    summary: 'Get my stack keywords and muted keywords for the feed',
+    status: [200],
+  },
+  'PUT /api/feed-settings': {
+    summary:
+      'Replace my stack keywords (a story that mentions one gets a badge and ranks higher) and muted keywords (a story that mentions one is hidden)',
+    body: ['FeedSettings', settingsSchema],
     status: [200, 400],
   },
   'PUT /api/feed/:id/state': {

@@ -1,7 +1,9 @@
 import { BookmarkIcon } from 'lucide-react';
-import { useDeferredValue, useState } from 'react';
+import { type FormEvent, useDeferredValue, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { BusyButton } from '../../components/busy-button/busy-button';
+import { Disclosure } from '../../components/disclosure/disclosure';
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
 import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
@@ -10,9 +12,11 @@ import { Button } from '../../components/ui/button';
 import { EmptyState } from '../../components/ui/empty-state';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
+import { Notice } from '../../components/ui/notice';
 import { SegmentedControl } from '../../components/ui/segmented-control';
 import { healthText, useHealth } from '../../health';
 import { apiKey, useApiMutation, useApiQuery } from '../../lib/query';
+import { useNotice } from '../../lib/use-notice';
 import { cn } from '../../lib/utils';
 
 export type FeedItem = {
@@ -27,9 +31,13 @@ export type FeedItem = {
   publishedAt: string | null;
   read: boolean;
   bookmarked: boolean;
+  /** Mentions one of my stack keywords. */
+  stack: boolean;
 };
+type FeedSettings = { stack: string[]; muted: string[] };
 
 const FEED_PATH = '/api/feed';
+const SETTINGS_PATH = '/api/feed-settings';
 const PAGE_SIZE = 30;
 
 // Jobs are postings with their own screen, so that tab only leads there.
@@ -86,8 +94,9 @@ function Story({ item, onChanged }: { item: FeedItem; onChanged: () => void }) {
         <p className="text-caption text-muted-foreground">
           {[item.sources.join(', '), day(item.publishedAt)].filter(Boolean).join(' · ')}
         </p>
-        {item.tags.length > 0 && (
+        {(item.stack || item.tags.length > 0) && (
           <div className="flex flex-wrap gap-1">
+            {item.stack && <Badge variant="secondary">My stack</Badge>}
             {item.tags.map((tag) => (
               <Badge key={tag} variant="outline">
                 {tag}
@@ -163,6 +172,68 @@ function Stories({
   );
 }
 
+const words = (text: string) =>
+  text
+    .split(',')
+    .map((word) => word.trim())
+    .filter(Boolean);
+
+function SettingsForm({ settings }: { settings: FeedSettings }) {
+  const { notice, status, error, clear } = useNotice();
+  const [stack, setStack] = useState(settings.stack.join(', '));
+  const [muted, setMuted] = useState(settings.muted.join(', '));
+  const save = useApiMutation<FeedSettings, FeedSettings>(
+    (body) => ({ path: SETTINGS_PATH, method: 'PUT', body }),
+    {
+      invalidate: [apiKey(SETTINGS_PATH), apiKey(FEED_PATH)],
+      onSuccess: () => status('Saved. The feed uses the new words now.'),
+      onError: error,
+    },
+  );
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    clear();
+    save.mutate({ stack: words(stack), muted: words(muted) });
+  };
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3" aria-label="Stack and muted words">
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="feed-stack">My stack (separated by commas)</Label>
+        <Input id="feed-stack" value={stack} onChange={(event) => setStack(event.target.value)} />
+        <p className="text-caption text-muted-foreground">
+          A story that mentions one gets a badge and ranks higher.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="feed-muted">Muted words (separated by commas)</Label>
+        <Input id="feed-muted" value={muted} onChange={(event) => setMuted(event.target.value)} />
+        <p className="text-caption text-muted-foreground">
+          A story that mentions one is hidden, except in your bookmarks.
+        </p>
+      </div>
+      <div className="flex items-center gap-3">
+        <BusyButton type="submit" busy={save.isPending} busyLabel="Saving">
+          Save words
+        </BusyButton>
+      </div>
+      <Notice notice={notice} />
+    </form>
+  );
+}
+
+function Customize() {
+  const settings = useApiQuery<FeedSettings>(apiKey(SETTINGS_PATH), SETTINGS_PATH);
+  return (
+    <Disclosure summary="Stack and muted words">
+      {settings.isPending && <LoadingRegion label="Loading settings" />}
+      {settings.isError && (
+        <LoadFailed message={settings.error.message} onRetry={() => void settings.refetch()} />
+      )}
+      {settings.data && <SettingsForm settings={settings.data} />}
+    </Disclosure>
+  );
+}
+
 export function FeedPage() {
   const navigate = useNavigate();
   const [topic, setTopic] = useState<Topic>('dev');
@@ -217,9 +288,11 @@ export function FeedPage() {
         limit={limit}
         onMore={() => setLimit((current) => current + PAGE_SIZE)}
       />
+      <Customize />
       <p className="text-caption text-muted-foreground">
-        Stories are ranked by how many sources carry them and how fresh they are. Summaries are
-        short and made from the title only. Each story links to its source.
+        Stories are ranked by how many sources carry them and how fresh they are; ones about my
+        stack rank higher. Summaries are short and made from the title only. Each story links to its
+        source.
       </p>
       <p role="status" className="text-caption text-muted-foreground">
         {healthText(health)}
