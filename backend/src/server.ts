@@ -8,6 +8,7 @@ import { briefingQueue } from './briefing/queue.js';
 import { createHttp } from './collect/http.js';
 import { ADAPTERS } from './collect/index.js';
 import { collectQueue } from './collect/queue.js';
+import { naverNews } from './collect/sources/economy-news.js';
 import { createStarHistory, githubRising } from './collect/sources/github-rising.js';
 import { createCareerClient } from './jobs-postings/career.js';
 import { POSTING_ADAPTERS } from './jobs-postings/index.js';
@@ -86,13 +87,26 @@ const career = process.env.AI_SERVICE_TOKEN
       token: process.env.AI_SERVICE_TOKEN,
     })
   : undefined;
+// Naver's news search needs the app's own Client-Id and Secret (a user step, SSM /sirloinbh/news-digest/...). Without
+// both there is no Naver collector; the Hankyung and Maeil feeds need no key.
+const naverAdapters =
+  process.env.NAVER_CLIENT_ID && process.env.NAVER_CLIENT_SECRET
+    ? [
+        naverNews({
+          clientId: process.env.NAVER_CLIENT_ID,
+          clientSecret: process.env.NAVER_CLIENT_SECRET,
+        }),
+      ]
+    : [];
 void jobs.start(
   () => new PgBoss(jobBossOptions(databaseUrl)),
   (boss) =>
     startJobs(
       boss,
       [
-        ...ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)),
+        ...[...ADAPTERS, ...naverAdapters].map((adapter) =>
+          collectQueue(pool, adapter, http, logJob),
+        ),
         // Needs the database for the star history, so it is built here and not in the static adapter list.
         collectQueue(
           pool,

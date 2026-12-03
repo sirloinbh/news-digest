@@ -1,6 +1,7 @@
 import { bleepingComputer, theHackerNews } from '../security-feeds/news.js';
 import { cisaKev } from './sources/cisa-kev.js';
 import { devTo } from './sources/dev-to.js';
+import { ECONOMY_FEEDS } from './sources/economy-news.js';
 import { hackerNews } from './sources/hacker-news.js';
 import { kakaoTech } from './sources/kakao-tech.js';
 import { KOREAN_ADAPTERS } from './sources/korean-feeds.js';
@@ -15,6 +16,7 @@ export const ADAPTERS: readonly Adapter[] = [
   lobsters,
   devTo,
   ...KOREAN_ADAPTERS,
+  ...ECONOMY_FEEDS,
   theHackerNews,
   bleepingComputer,
 ];

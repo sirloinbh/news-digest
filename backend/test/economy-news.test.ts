@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+import { Pool } from 'pg';
+
+import { summarizeTop } from '../src/ai/summaries.js';
+import { collectQueue } from '../src/collect/queue.js';
+import {
+  AI_BLOCKED_SOURCES,
+  ECONOMY_FEEDS,
+  ECONOMY_SOURCES,
+  MARKET_KEYWORDS,
+  naverNews,
+  plainTitle,
+} from '../src/collect/sources/economy-news.js';
+import type { Http } from '../src/collect/types.js';
+import { listFeed } from '../src/feed/store.js';
+
+// Korean market news (#28). Every response is a made-up fixture: CI makes no network calls.
+
+const none = { etag: null, lastModified: null };
+const quiet = () => undefined;
+const job = { id: '1', queue: 'q', attempt: 1, requestId: null };
+
+const HANKYUNG = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>한국경제</title>
+  <item>
+    <title><![CDATA[코스피 장 초반 상승 [분석+]]]></title>
+    <link><![CDATA[https://www.hankyung.com/article/2026120300001]]></link>
+    <pubDate>Fri, 04 Dec 2026 07:00:16 +0900</pubDate>
+    <description><![CDATA[FULL TEXT THAT MUST NOT BE KEPT]]></description>
+  </item>
+</channel></rss>`;
+
+test('the Hankyung and Maeil feeds give title, link and date tagged economy, and no body', async () => {
+  assert.deepEqual(
+    ECONOMY_FEEDS.map((feed) => feed.id),
+    ['hankyung-economy', 'hankyung-finance', 'maeil-economy', 'maeil-stock'],
+  );
+  const feed = ECONOMY_FEEDS[0];
+  const http: Http = {
+    get: () => Promise.resolve({ status: 200, body: HANKYUNG, etag: '"e"', lastModified: null }),
+  };
+  const result = await feed.fetch(http, none);
+  assert.equal(result.notModified, false);
+  if (result.notModified) return;
+  assert.equal(result.etag, '"e"');
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].title, '코스피 장 초반 상승 [분석+]');
+  assert.equal(result.items[0].url, 'https://www.hankyung.com/article/2026120300001');
+  assert.deepEqual(result.items[0].tags, ['economy']);
+  assert.ok(!JSON.stringify(result.items[0]).includes('FULL TEXT'));
+  const again = await feed.fetch(
+    { get: () => Promise.resolve({ status: 304, body: '', etag: null, lastModified: null }) },
+    none,
+  );
+  assert.deepEqual(again, { notModified: true });
+});
+
+test('every economy source is listed under the economy topic, and Naver is blocked for AI', () => {
+  for (const feed of ECONOMY_FEEDS) assert.ok(ECONOMY_SOURCES.includes(feed.id));
+  assert.ok(ECONOMY_SOURCES.includes('naver-news'));
+  assert.deepEqual(AI_BLOCKED_SOURCES, ['naver-news']);
+});
+
+test('plainTitle removes the query tags and decodes the entities once', () => {
+  assert.equal(plainTitle('<b>증시</b> &quot;급등&quot; &amp;lt;'), '증시 "급등" &lt;');
+  assert.equal(plainTitle('<<b>script>x'), 'script>x');
+});
+
+const naverBody = (items: object[]) => JSON.stringify({ items });
+
+test('Naver: one request per keyword with the keys in headers, original links, deduplicated, no description', async () => {
+  const calls: { url: string; headers?: Record<string, string> }[] = [];
+  const http: Http = {
+    get(url, _conditional, headers) {
+      calls.push({ url, headers });
+      return Promise.resolve({
+        status: 200,
+        etag: null,
+        lastModified: null,
+        body: naverBody([
+          {
+            title: '<b>증시</b> 마감',
+            originallink: 'https://news.example/a?utm_source=x',
+            link: 'https://n.news.naver.com/a',
+            description: 'DESCRIPTION THAT MUST NOT BE KEPT',
+            pubDate: 'Fri, 04 Dec 2026 09:00:00 +0900',
+          },
+          { title: 'No links', pubDate: 'Fri, 04 Dec 2026 09:00:00 +0900' },
+          { title: 'Naver link only', link: 'https://n.news.naver.com/b', pubDate: 'bad date' },
+        ]),
+      });
+    },
+  };
+  const adapter = naverNews({ clientId: 'ID', clientSecret: 'SECRET' });
+  assert.equal(adapter.retentionDays, 14);
+  const result = await adapter.fetch(http, none);
+  assert.equal(calls.length, MARKET_KEYWORDS.length);
+  assert.ok(calls.every((c) => c.headers?.['X-Naver-Client-Id'] === 'ID'));
+  assert.ok(calls.every((c) => c.headers?.['X-Naver-Client-Secret'] === 'SECRET'));
+  assert.ok(calls.every((c) => c.url.startsWith('https://openapi.naver.com/v1/search/news.json?')));
+  assert.ok(calls.every((c) => !c.url.includes('SECRET')));
+  assert.equal(result.notModified, false);
+  if (result.notModified) return;
+  // The same two items come back for every keyword and are kept once.
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[0].title, '증시 마감');
+  assert.equal(result.items[0].url, 'https://news.example/a?utm_source=x');
+  assert.equal(result.items[0].publishedAt?.toISOString(), '2026-12-04T00:00:00.000Z');
+  assert.equal(result.items[1].url, 'https://n.news.naver.com/b');
+  assert.equal(result.items[1].publishedAt, null);
+  assert.ok(!JSON.stringify(result.items).includes('DESCRIPTION'));
+});
+
+test('Naver: a body of the wrong shape is an error, not an empty day', async () => {
+  const http: Http = {
+    get: () =>
+      Promise.resolve({ status: 200, body: '{"errorCode":"024"}', etag: null, lastModified: null }),
+  };
+  await assert.rejects(naverNews({ clientId: 'a', clientSecret: 'b' }).fetch(http, none));
+});
+
+// The store needs PostgreSQL: CI and a local test stack set TEST_DATABASE_URL. Each test makes a database of its own.
+async function ownDatabase(t: TestContext) {
+  const source = new URL(process.env.TEST_DATABASE_URL ?? '');
+  const name = `economy_test_${process.pid}_${randomBytes(4).toString('hex')}`;
+  const adminUrl = new URL(source);
+  adminUrl.pathname = '/postgres';
+  const admin = new Pool({ connectionString: adminUrl.toString(), max: 1 });
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(source);
+  url.pathname = `/${name}`;
+  const pool = new Pool({ connectionString: url.toString() });
+  pool.on('error', () => undefined);
+  t.after(async () => {
+    await pool.end();
+    for (let tries = 0; ; tries++) {
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+        break;
+      } catch (error) {
+        if ((error as { code?: string }).code !== '55006' || tries >= 50) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    await admin.end();
+  });
+  for (const file of [
+    '003_articles.sql',
+    '004_stories.sql',
+    '011_summaries.sql',
+    '014_story_state.sql',
+    '017_feed_settings.sql',
+  ]) {
+    await pool.query(
+      readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
+    );
+  }
+  await pool.query(
+    "INSERT INTO sources (id, name) VALUES ('naver-news', 'Naver'), ('hankyung-economy', 'Hankyung')",
+  );
+  return pool;
+}
+
+async function addStory(pool: Pool, n: number, source: string, hot: number) {
+  const story = await pool.query<{ id: number }>(
+    'INSERT INTO stories (title, url, hot_score) VALUES ($1, $2, $3) RETURNING id',
+    [`Story ${n}`, `https://a.example/${n}`, hot],
+  );
+  await pool.query(
+    'INSERT INTO articles (source_id, url, url_key, title, story_id) VALUES ($1, $2, $3, $4, $5)',
+    [source, `https://a.example/${n}`, `a.example/${n}`, `Story ${n}`, story.rows[0].id],
+  );
+}
+
+test('Naver stories show in the economy tab but never go to the summary job or the AI tools', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await addStory(pool, 1, 'naver-news', 9);
+  await addStory(pool, 2, 'hankyung-economy', 8);
+  const query = {
+    topic: 'economy' as const,
+    q: '',
+    bookmarked: false,
+    unread: false,
+    limit: 10,
+    offset: 0,
+  };
+  assert.deepEqual(
+    (await listFeed(pool, query)).map((item) => item.title),
+    ['Story 1', 'Story 2'],
+  );
+  assert.deepEqual(
+    (await listFeed(pool, { ...query, forAi: true })).map((item) => item.title),
+    ['Story 2'],
+  );
+  const sent: string[] = [];
+  const result = await summarizeTop(
+    pool,
+    {
+      summarize: (input) => {
+        sent.push(input.title);
+        return Promise.resolve({ summary: '요약', tags: [], model: 'm', tokens: 10 });
+      },
+    },
+    { dailyTokens: 60000, log: quiet },
+  );
+  assert.deepEqual(sent, ['Story 2']);
+  assert.equal(result.made, 1);
+});
+
+test('Naver articles older than the retention are deleted after a run, other sources keep theirs', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await addStory(pool, 1, 'naver-news', 1);
+  await addStory(pool, 2, 'naver-news', 1);
+  await addStory(pool, 3, 'hankyung-economy', 1);
+  await pool.query(
+    "UPDATE articles SET first_seen_at = now() - interval '15 days' WHERE url IN ('https://a.example/1', 'https://a.example/3')",
+  );
+  const http: Http = {
+    get: () =>
+      Promise.resolve({ status: 200, body: naverBody([]), etag: null, lastModified: null }),
+  };
+  const queue = collectQueue(pool, naverNews({ clientId: 'a', clientSecret: 'b' }), http, quiet);
+  await queue.handler({}, job);
+  const left = await pool.query<{ url: string }>('SELECT url FROM articles ORDER BY url');
+  assert.deepEqual(
+    left.rows.map((row) => row.url),
+    ['https://a.example/2', 'https://a.example/3'],
+  );
+  // The story that lost its only article is removed by the regrouping that follows every run.
+  const stories = await pool.query('SELECT id FROM stories');
+  assert.equal(stories.rowCount, 2);
+});

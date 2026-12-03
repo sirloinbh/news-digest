@@ -1,3 +1,4 @@
+import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
 import { urlKey } from '../collect/url.js';
 import type { Db } from '../routes/shared.js';
 import type { JobLog, JobQueue } from '../standard/jobs.js';
@@ -33,9 +34,10 @@ export async function summarizeTop(
               WHERE a.story_id = s.id) AS sources
        FROM (SELECT id, url, hot_score, published_at FROM stories ORDER BY hot_score DESC, published_at DESC NULLS LAST, id LIMIT $1) s
       WHERE NOT EXISTS (SELECT 1 FROM story_summaries m WHERE m.story_id = s.id)
+        AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id = ANY($3::text[]))
       ORDER BY s.hot_score DESC, s.published_at DESC NULLS LAST, s.id
       LIMIT $2`,
-    [TOP_COUNT, PER_RUN],
+    [TOP_COUNT, PER_RUN, [...AI_BLOCKED_SOURCES]],
   );
   let made = 0;
   for (const story of top.rows) {

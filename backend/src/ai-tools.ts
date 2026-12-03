@@ -33,6 +33,7 @@ export const tools = [
           unread: false,
           limit,
           offset: 0,
+          forAi: true,
         }),
       },
     }),
@@ -71,6 +72,8 @@ export const tools = [
     access: 'read',
     action: 'read',
     entity: 'story',
-    run: async (_input, { db }: { db: Db }) => ({ result: { topics: await topStories(db) } }),
+    run: async (_input, { db }: { db: Db }) => ({
+      result: { topics: await topStories(db, { forAi: true }) },
+    }),
   }),
 ];

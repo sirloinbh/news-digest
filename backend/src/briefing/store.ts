@@ -21,7 +21,10 @@ export type Briefing = {
 type Row = { day: string; topics: Record<Topic, BriefingStory[]>; notified_at: Date | null };
 
 /** The top stories of every topic right now, hottest first. */
-export async function topStories(db: Db): Promise<Record<Topic, BriefingStory[]>> {
+export async function topStories(
+  db: Db,
+  options: { forAi?: boolean } = {},
+): Promise<Record<Topic, BriefingStory[]>> {
   const topics = {} as Record<Topic, BriefingStory[]>;
   for (const topic of TOPICS) {
     const items = await listFeed(db, {
@@ -31,6 +34,7 @@ export async function topStories(db: Db): Promise<Record<Topic, BriefingStory[]>
       unread: false,
       limit: PER_TOPIC,
       offset: 0,
+      forAi: options.forAi,
     });
     topics[topic] = items.map(({ id, title, url, summary, sources }) => ({
       id,

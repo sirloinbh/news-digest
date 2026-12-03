@@ -42,5 +42,7 @@ export type Adapter = {
   name: string;
   /** Cron in Asia/Seoul. Each source has its own interval (AGENTS.project.md). */
   cron: string;
+  /** Articles of this source are deleted after this many days (a source whose terms limit storage). */
+  retentionDays?: number;
   fetch(http: Http, conditional: Conditional): Promise<FetchResult>;
 };
