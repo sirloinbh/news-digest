@@ -16,6 +16,7 @@ const advisory = (over: Partial<Advisory>): Advisory => ({
   publishedAt: '2026-12-01T00:00:00Z',
   packages: [{ ecosystem: 'npm', name: 'left-pad', range: '< 1.3.1', fixed: '1.3.1' }],
   exploited: true,
+  affects: [],
   ...over,
 });
 const news = (over: Partial<News>): News => ({
@@ -53,34 +54,64 @@ test('shows advisories with severity, the exploited mark and the fix, and the ne
   renderPage((url) =>
     url.includes('/news')
       ? { news: [news({})] }
-      : {
-          advisories: [
-            advisory({}),
-            advisory({
-              id: 2,
-              title: 'Odd one',
-              severity: 'unknown',
-              cvss: null,
-              exploited: false,
-              cveId: null,
-              packages: [],
-            }),
-          ],
-        },
+      : url.includes('/dependencies')
+        ? {
+            repos: [
+              {
+                repo: 'sirloinbh/workout-memo',
+                findings: [
+                  {
+                    package: 'left-pad',
+                    version: '1.3.0',
+                    dev: false,
+                    osvId: 'GHSA-1',
+                    summary: 'Prototype pollution',
+                    severity: 'high',
+                    cveId: 'CVE-2026-0001',
+                    url: 'https://osv.dev/vulnerability/GHSA-1',
+                  },
+                ],
+              },
+            ],
+          }
+        : {
+            advisories: [
+              advisory({ affects: ['sirloinbh/workout-memo'] }),
+              advisory({
+                id: 2,
+                title: 'Odd one',
+                severity: 'unknown',
+                cvss: null,
+                exploited: false,
+                cveId: null,
+                packages: [],
+              }),
+            ],
+          },
   );
   expect(await screen.findByText('Prototype pollution in left-pad')).toBeInTheDocument();
   expect(screen.getByText('critical 9.8')).toBeInTheDocument();
   expect(screen.getByText('Exploited')).toBeInTheDocument();
   expect(screen.getByText(/left-pad \(fixed in 1\.3\.1\)/)).toBeInTheDocument();
   expect(screen.getByText('Severity unknown')).toBeInTheDocument();
+  expect(screen.getByText('Affects workout-memo')).toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: /left-pad 1.3.0/ })).toBeInTheDocument();
+  expect(screen.getByText(/CVE-2026-0001 · Prototype pollution/)).toBeInTheDocument();
   expect(await screen.findByText('Flaw CVE-2026-7777 exploited')).toBeInTheDocument();
   expect(screen.getByText('CVE-2026-7777')).toBeInTheDocument();
 });
 
 test('the severity filter asks the server for one level', async () => {
-  const calls = renderPage((url) => (url.includes('/news') ? { news: [] } : { advisories: [] }));
+  const calls = renderPage((url) =>
+    url.includes('/news')
+      ? { news: [] }
+      : url.includes('/dependencies')
+        ? { repos: [] }
+        : { advisories: [] },
+  );
   expect(await screen.findByText('No advisories yet')).toBeInTheDocument();
   expect(await screen.findByText('No security news yet')).toBeInTheDocument();
+  expect(await screen.findByText('No known vulnerabilities in my repos')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', { name: 'High' }));
   await waitFor(() => expect(calls.some((url) => url.includes('severity=high'))).toBe(true));
 });

@@ -51,6 +51,8 @@ export type AdvisoryRow = {
   packages: AffectedPackage[];
   /** True when the CISA known-exploited list has this CVE. */
   exploited: boolean;
+  /** The repos with an open finding for this advisory (the lockfile check, #22), by `owner/repo`. */
+  affects: string[];
 };
 
 /**
@@ -70,12 +72,19 @@ export async function listAdvisories(db: Db, severity: Severity | null): Promise
     published_at: Date | null;
     packages: AffectedPackage[];
     exploited: boolean;
+    affects: string[];
   }>(
     `SELECT a.id, s.name AS source, a.advisory_id, a.cve_id, a.title, a.severity, a.cvss, a.url, a.published_at,
             a.packages,
             (a.source_id = 'cisa-kev-advisories' OR (a.cve_id IS NOT NULL AND EXISTS (
                SELECT 1 FROM security_advisories k
-                WHERE k.source_id = 'cisa-kev-advisories' AND k.cve_id = a.cve_id))) AS exploited
+                WHERE k.source_id = 'cisa-kev-advisories' AND k.cve_id = a.cve_id))) AS exploited,
+            ARRAY(SELECT DISTINCT f.repo FROM dependency_findings f
+                    LEFT JOIN osv_vulns v ON v.osv_id = f.osv_id
+                   WHERE f.resolved_at IS NULL
+                     AND (f.osv_id = a.advisory_id OR v.aliases ? a.advisory_id
+                          OR (a.cve_id IS NOT NULL AND (v.cve_id = a.cve_id OR v.aliases ? a.cve_id)))
+                   ORDER BY 1) AS affects
        FROM security_advisories a JOIN sources s ON s.id = a.source_id
       WHERE ($1::text IS NULL OR a.severity = $1)
       ORDER BY a.published_at DESC NULLS LAST, a.id DESC
@@ -94,6 +103,7 @@ export async function listAdvisories(db: Db, severity: Severity | null): Promise
     publishedAt: row.published_at?.toISOString() ?? null,
     packages: row.packages,
     exploited: row.exploited,
+    affects: row.affects,
   }));
 }
 

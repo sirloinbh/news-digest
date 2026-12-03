@@ -21,7 +21,20 @@ export type Advisory = {
   publishedAt: string | null;
   packages: { ecosystem: string; name: string; range: string | null; fixed: string | null }[];
   exploited: boolean;
+  /** Repos (`owner/repo`) whose installed packages this advisory affects. */
+  affects: string[];
 };
+type RepoFinding = {
+  package: string;
+  version: string;
+  dev: boolean;
+  osvId: string;
+  summary: string;
+  severity: Severity;
+  cveId: string | null;
+  url: string;
+};
+type RepoFindings = { repo: string; findings: RepoFinding[] };
 export type News = {
   id: number;
   source: string;
@@ -33,6 +46,8 @@ export type News = {
 
 const ADVISORIES_PATH = '/api/security/advisories';
 const NEWS_PATH = '/api/security/news';
+const DEPENDENCIES_PATH = '/api/security/dependencies';
+const shortRepo = (repo: string) => repo.slice(repo.indexOf('/') + 1);
 const SEVERITY_VARIANT = {
   critical: 'destructive',
   high: 'destructive',
@@ -92,10 +107,70 @@ function Advisories({ filter }: { filter: Filter }) {
               {advisory.cvss !== null ? ` ${advisory.cvss}` : ''}
             </Badge>
             {advisory.exploited && <Badge variant="destructive">Exploited</Badge>}
+            {advisory.affects.map((repo) => (
+              <Badge key={repo} variant="warning">
+                Affects {shortRepo(repo)}
+              </Badge>
+            ))}
           </div>
         </ListItem>
       ))}
     </List>
+  );
+}
+
+function Dependencies() {
+  const repos = useApiQuery<{ repos: RepoFindings[] }>(
+    apiKey(DEPENDENCIES_PATH),
+    DEPENDENCIES_PATH,
+  );
+  if (repos.isPending) return <LoadingRegion label="Loading dependency findings" />;
+  if (repos.isError)
+    return <LoadFailed message={repos.error.message} onRetry={() => void repos.refetch()} />;
+  if (repos.data.repos.length === 0)
+    return (
+      <EmptyState
+        title="No known vulnerabilities in my repos"
+        description="The lockfiles are checked once a day, once the GitHub read token is set."
+      />
+    );
+  return (
+    <div className="flex flex-col gap-3">
+      {repos.data.repos.map(({ repo, findings }) => (
+        <section key={repo} aria-label={shortRepo(repo)} className="flex flex-col gap-1">
+          <h3>
+            {shortRepo(repo)}{' '}
+            <span className="text-caption text-muted-foreground">({findings.length})</span>
+          </h3>
+          <List aria-label={`${shortRepo(repo)} findings`}>
+            {findings.map((finding) => (
+              <ListItem
+                key={`${finding.package}@${finding.version}/${finding.osvId}`}
+                className="flex-wrap items-start py-3"
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <ExternalLink href={finding.url}>
+                    {finding.package} {finding.version}
+                  </ExternalLink>
+                  <p className="text-caption text-muted-foreground">
+                    {[
+                      finding.cveId ?? finding.osvId,
+                      finding.summary,
+                      finding.dev ? 'dev dependency' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                <Badge variant={SEVERITY_VARIANT[finding.severity]}>
+                  {finding.severity === 'unknown' ? 'Severity unknown' : finding.severity}
+                </Badge>
+              </ListItem>
+            ))}
+          </List>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -150,11 +225,14 @@ export function SecurityPage() {
         options={SEVERITY_FILTERS}
       />
       <Advisories filter={filter} />
+      <h2>My repos</h2>
+      <Dependencies />
       <h2>News</h2>
       <SecurityNews />
       <p className="text-caption text-muted-foreground">
-        Sources: GitHub Advisory Database (CC BY 4.0), CISA Known Exploited Vulnerabilities, The
-        Hacker News and BleepingComputer. Each item links to its source.
+        Sources: GitHub Advisory Database (CC BY 4.0), CISA Known Exploited Vulnerabilities, OSV.dev
+        (each entry names its own database), The Hacker News and BleepingComputer. Each item links
+        to its source.
       </p>
     </section>
   );
