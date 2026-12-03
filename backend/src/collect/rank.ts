@@ -28,6 +28,7 @@ const SCALE: Record<string, { score: number; comments: number }> = {
   'hacker-news': { score: 300, comments: 150 },
   lobsters: { score: 60, comments: 40 },
   'dev-to': { score: 150, comments: 30 },
+  'github-rising': { score: 300, comments: 50 },
 };
 const DEFAULT_SCALE = { score: 100, comments: 50 };
 /** An item with no points or comments (a feed post, an advisory) still counts: an editor chose to publish it. */

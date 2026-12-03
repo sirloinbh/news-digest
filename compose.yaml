@@ -43,6 +43,8 @@ services:
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
       # Read access to my repos for the dependency check (#22) and the alert dashboard (#24). Empty: those jobs skip.
       GITHUB_SECURITY_TOKEN: ${GITHUB_SECURITY_TOKEN:-}
+      # Optional token for the rising repositories search (#12). Empty: no token.
+      GITHUB_SEARCH_TOKEN: ${GITHUB_SEARCH_TOKEN:-}
       SECURITY_REPOS: ${SECURITY_REPOS:-}
     networks:
       default: {}
