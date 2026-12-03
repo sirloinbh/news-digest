@@ -5,6 +5,7 @@ import { types } from 'pg';
 
 import { registerFeedRoutes } from './feed/routes.js';
 import { registerJobPostingRoutes } from './jobs-postings/routes.js';
+import type { ApplicationSaver } from './jobs-postings/save.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { createErrorHandler, notFound, requestLog } from './routes/shared.js';
 import { registerSecurityRoutes } from './security-feeds/routes.js';
@@ -20,7 +21,11 @@ types.setTypeParser(1082, (value) => value);
 // here. Each new route also needs an entry in openapi.ts (`npm run openapi -w backend`).
 export function createApp(
   pool: Pool,
-  options: { auth?: express.RequestHandler; jobsStatus?: express.RequestHandler } = {},
+  options: {
+    auth?: express.RequestHandler;
+    jobsStatus?: express.RequestHandler;
+    applicationSaver?: ApplicationSaver;
+  } = {},
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -35,7 +40,7 @@ export function createApp(
   app.get('/api/me', meHandler);
   registerHealthRoutes(app, pool);
   registerFeedRoutes(app, pool);
-  registerJobPostingRoutes(app, pool);
+  registerJobPostingRoutes(app, pool, options.applicationSaver);
   registerSecurityRoutes(app, pool);
   // Job queues, recent runs and dead letters, behind the sign-in above (ADR-0018).
   if (options.jobsStatus) app.get('/api/jobs/status', options.jobsStatus);

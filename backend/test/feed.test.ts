@@ -56,7 +56,7 @@ async function ownDatabase(t: TestContext) {
     '003_articles.sql',
     '004_stories.sql',
     '011_summaries.sql',
-    '012_story_state.sql',
+    '014_story_state.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),

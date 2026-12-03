@@ -32,6 +32,11 @@ export const operations: Record<string, Operation> = {
     query: postingsQuery,
     status: [200, 400],
   },
+  'POST /api/job-postings/:id/save': {
+    summary:
+      'Save a job posting as an application draft in dev-career-portfolio; a posting saved before returns the same application',
+    status: [200, 400, 404, 502, 503],
+  },
   'GET /api/job-filters': { summary: 'Get the job posting filters', status: [200] },
   'PUT /api/job-filters': {
     summary: 'Replace the job posting filters (keywords, region, years of experience)',
@@ -43,6 +48,11 @@ export const operations: Record<string, Operation> = {
       'List security advisories, newest first (at most 200), with severity and whether the CVE is exploited',
     query: advisoriesQuery,
     status: [200, 400],
+  },
+  'GET /api/security/critical': {
+    summary:
+      'List the open critical or known-exploited findings and alerts of my repos, each with an issue draft (title and body)',
+    status: [200],
   },
   'GET /api/security/alerts': {
     summary:
