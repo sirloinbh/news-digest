@@ -44,6 +44,9 @@ export async function summarizeTop(
     }
     const key = urlKey(story.url);
     if (!key) continue;
+    // The same link under another story id was summarized already: skip it before spending tokens.
+    const known = await db.query('SELECT 1 FROM story_summaries WHERE url_key = $1', [key]);
+    if ((known.rowCount ?? 0) > 0) continue;
     const title = await db.query<{ title: string }>('SELECT title FROM stories WHERE id = $1', [
       story.id,
     ]);
