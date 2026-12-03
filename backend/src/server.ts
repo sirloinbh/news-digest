@@ -5,6 +5,8 @@ import { createApp } from './app.js';
 import { createHttp } from './collect/http.js';
 import { ADAPTERS } from './collect/index.js';
 import { collectQueue } from './collect/queue.js';
+import { POSTING_ADAPTERS } from './jobs-postings/index.js';
+import { postingQueue } from './jobs-postings/queue.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
 import { listenHost, sharedAuth } from './standard/auth.js';
 import { createPool } from './standard/db.js';
@@ -34,7 +36,10 @@ void jobs.start(
   (boss) =>
     startJobs(
       boss,
-      ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)),
+      [
+        ...ADAPTERS.map((adapter) => collectQueue(pool, adapter, http, logJob)),
+        ...POSTING_ADAPTERS.map((adapter) => postingQueue(pool, adapter, http, logJob)),
+      ],
       { mode },
     ),
 );

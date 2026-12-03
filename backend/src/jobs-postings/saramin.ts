@@ -1,0 +1,85 @@
+import { z } from 'zod';
+
+import { seoulDate } from './filters.js';
+import type { Posting, PostingAdapter } from './types.js';
+
+// Saramin Open API (docs/sources.md: Use with conditions): personal use, under 500 requests a day, show the credit,
+// link to the posting. One request per keyword, once a day, so at most a handful of requests.
+const ENDPOINT = 'https://oapi.saramin.co.kr/job-search';
+const PER_KEYWORD = 100;
+
+const answer = z.object({
+  jobs: z.object({
+    total: z.coerce.number().optional(),
+    job: z
+      .array(
+        z.object({
+          id: z.union([z.string(), z.number()]),
+          url: z.string(),
+          company: z.object({ detail: z.object({ name: z.string() }) }),
+          position: z.object({
+            title: z.string(),
+            location: z.object({ name: z.string() }).optional(),
+            'experience-level': z
+              .object({
+                code: z.coerce.number().optional(),
+                min: z.coerce.number().optional(),
+                max: z.coerce.number().optional(),
+                name: z.string().optional(),
+              })
+              .optional(),
+          }),
+          'posting-timestamp': z.coerce.number().optional(),
+          'expiration-timestamp': z.coerce.number().optional(),
+        }),
+      )
+      .default([]),
+  }),
+});
+
+type Job = z.infer<typeof answer>['jobs']['job'][number];
+
+function toPosting(job: Job): Posting {
+  const level = job.position['experience-level'];
+  // Code 1 is entry level (no years); a max of 0 on any other row means no upper limit.
+  const entry = level?.code === 1;
+  const posted = job['posting-timestamp'];
+  const expires = job['expiration-timestamp'];
+  return {
+    externalId: String(job.id),
+    url: job.url,
+    title: job.position.title.slice(0, 300),
+    company: job.company.detail.name.slice(0, 120),
+    location: job.position.location?.name.slice(0, 120) ?? null,
+    experience: level?.name?.slice(0, 60) ?? null,
+    experienceMin: level?.min === undefined ? null : level.min,
+    experienceMax: entry ? 0 : level?.max ? level.max : null,
+    deadline: expires ? seoulDate(expires) : null,
+    postedAt: posted ? new Date(posted * 1000) : null,
+  };
+}
+
+export const saramin: PostingAdapter = {
+  id: 'saramin-jobs',
+  name: 'Saramin',
+  cron: '20 7 * * *',
+  keyEnv: 'SARAMIN_ACCESS_KEY',
+  async fetch(http, key, keywords) {
+    const postings = new Map<string, Posting>();
+    let complete = true;
+    for (const keyword of keywords) {
+      const query = new URLSearchParams({
+        'access-key': key,
+        keywords: keyword,
+        count: String(PER_KEYWORD),
+        sort: 'pd',
+        fields: 'posting-date expiration-date',
+      });
+      const response = await http.get(`${ENDPOINT}?${query}`);
+      const { jobs } = answer.parse(JSON.parse(response.body));
+      if ((jobs.total ?? jobs.job.length) > jobs.job.length) complete = false;
+      for (const job of jobs.job) postings.set(String(job.id), toPosting(job));
+    }
+    return { postings: [...postings.values()], complete };
+  },
+};
