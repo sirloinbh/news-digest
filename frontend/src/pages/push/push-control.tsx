@@ -1,4 +1,4 @@
-import { BellIcon, BellOffIcon } from 'lucide-react';
+import { BellIcon, BellOffIcon, SendIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Button } from '../../components/ui/button';
@@ -9,6 +9,7 @@ import {
   pushConfig,
   pushSubscribed,
   pushSupported,
+  sendTestPush,
 } from '../../lib/web-push';
 
 // The Subscribe control (#42): one button in the top bar that subscribes this browser to Web Push for high job
@@ -61,17 +62,42 @@ export function PushControl() {
     }
   };
 
+  const sendTest = async () => {
+    setBusy(true);
+    try {
+      await sendTestPush();
+      toast.success('A test notification was sent');
+    } catch {
+      toast.error('Could not send the test notification.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const Icon = subscribed ? BellIcon : BellOffIcon;
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      disabled={busy}
-      aria-pressed={subscribed}
-      aria-label={subscribed ? 'Turn notifications off' : 'Turn notifications on'}
-      onClick={() => void toggle()}
-    >
-      <Icon aria-hidden />
-    </Button>
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        disabled={busy}
+        aria-pressed={subscribed}
+        aria-label={subscribed ? 'Turn notifications off' : 'Turn notifications on'}
+        onClick={() => void toggle()}
+      >
+        <Icon aria-hidden />
+      </Button>
+      {subscribed && (
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={busy}
+          aria-label="Send a test notification"
+          onClick={() => void sendTest()}
+        >
+          <SendIcon aria-hidden />
+        </Button>
+      )}
+    </>
   );
 }

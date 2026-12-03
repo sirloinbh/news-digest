@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { urlBase64ToUint8Array } from '../../lib/web-push';
 import { PushControl } from './push-control';
 
 // The push browser APIs are faked: a registration with one pushManager, and the server answers by path.
@@ -100,4 +101,17 @@ test('a refused permission leaves it off', async () => {
     expect(screen.getByRole('button', { name: 'Turn notifications on' })).toBeTruthy(),
   );
   expect(calls).not.toContain('PUT /api/push/subscription');
+});
+
+test('the test button sends a test notification while subscribed', async () => {
+  const { calls } = setup({ enabled: true, subscribed: true });
+  render(<PushControl />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Send a test notification' }));
+  await waitFor(() => expect(calls).toContain('POST /api/push/test'));
+});
+
+test('the VAPID public key is turned into the bytes the browser subscribes with', () => {
+  // "AQID" is base64url for the bytes 1, 2, 3; "-_8" pads to "+/8=", the bytes 251, 255.
+  expect(Array.from(urlBase64ToUint8Array('AQID'))).toEqual([1, 2, 3]);
+  expect(Array.from(urlBase64ToUint8Array('-_8'))).toEqual([251, 255]);
 });
