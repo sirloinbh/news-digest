@@ -7,3 +7,4 @@
 - New packages, exact versions: `fast-xml-parser` 5.12.1 (checked on #3) and `pg-boss` 12.38.0 (the version every app with `features.jobs` uses). Lockfile changed; `ioc-scan` reports no suspicious items.
 - A 4xx other than 408 and 429 ends the job at once; other errors retry with the shared backoff. The failure and its time are stored on the `sources` row, and one source failing does not touch another.
 - Tests use fixtures only (no network). The store test runs when `TEST_DATABASE_URL` is set (CI).
+- Without the shared sign-in (the e2e API, a local dev run) the server starts no job runner unless `JOBS_MODE` is set, so CI makes no network calls; on the server the sign-in is on and the jobs run.

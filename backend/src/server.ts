@@ -15,11 +15,13 @@ if (!databaseUrl) throw new Error('DATABASE_URL is required');
 // createPool adds the error listeners: a lost connection, idle or inside a transaction, is logged, not a crash.
 const pool = createPool(new Pool({ connectionString: databaseUrl }));
 const port = Number(process.env.PORT ?? 3114);
-const mode = jobsModeFromEnv();
-const jobs = backgroundJobs(mode);
 // The shared sign-in: open without AUTH_INTERNAL_URL only in explicit local mode (#667), which also keeps the
 // listener on 127.0.0.1 (listenHost) so another machine on the network cannot reach the open API.
 const auth = sharedAuth();
+// Without the shared sign-in this is a local or test server (the e2e API, a dev run): it fetches no outside feeds
+// unless JOBS_MODE says so, so CI makes no network calls. On the server the sign-in is on and the jobs run.
+const mode = process.env.JOBS_MODE || auth ? jobsModeFromEnv() : 'off';
+const jobs = backgroundJobs(mode);
 const host = listenHost(auth !== undefined);
 const server = createApp(pool, { auth, jobsStatus: jobs.status }).listen(port, host, () =>
   console.log(`API http://${host}:${port}`),
