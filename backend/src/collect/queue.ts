@@ -8,6 +8,7 @@ import {
   recordSuccess,
   saveItems,
 } from './store.js';
+import { refreshStories } from './stories.js';
 import type { Adapter, Http } from './types.js';
 
 const collectQueueName = (adapter: Adapter) => `collect-${adapter.id}`;
@@ -39,6 +40,15 @@ export function collectQueue(db: Db, adapter: Adapter, http: Http, log: JobLog):
           lastModified: result.lastModified,
         });
         log({ event: 'collect_done', source: adapter.id, fetched: result.items.length, added });
+        // Grouping and scoring never fail the fetch: the items are stored, and the next run regroups them.
+        await refreshStories(db).catch((error: unknown) =>
+          log({
+            level: 'error',
+            event: 'stories_failed',
+            source: adapter.id,
+            message: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+          }),
+        );
         return { fetched: result.items.length, added };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

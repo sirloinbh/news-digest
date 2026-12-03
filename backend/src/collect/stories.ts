@@ -1,0 +1,152 @@
+import type { Db } from '../routes/shared.js';
+import { buildStories, type Ranked } from './rank.js';
+
+/** Articles older than this are left as they are: their story and score stop changing. */
+const WINDOW_DAYS = 7;
+
+type ArticleRow = {
+  id: number;
+  source_id: string;
+  url: string;
+  title: string;
+  score: number | null;
+  comments: number | null;
+  published_at: Date | null;
+  first_seen_at: Date;
+  story_id: number | null;
+};
+
+/**
+ * Regroups the last week of articles into stories and rescores them. A story keeps its id when any of its articles
+ * already belonged to one (the lowest id wins when two stories merge), so links to a story stay stable. Stories left
+ * without articles are deleted. Safe to run again: the result depends only on the stored articles and the clock.
+ */
+export async function refreshStories(db: Db, now = new Date()): Promise<number> {
+  const result = await db.query<ArticleRow>(
+    `SELECT id, source_id, url, title, score, comments, published_at, first_seen_at, story_id
+       FROM articles
+      WHERE COALESCE(published_at, first_seen_at) > $1::timestamptz`,
+    [new Date(now.getTime() - WINDOW_DAYS * 86_400_000).toISOString()],
+  );
+  if (result.rows.length === 0) return 0;
+  const storyOf = new Map<number, number | null>();
+  const articles: Ranked[] = result.rows.map((row) => {
+    storyOf.set(row.id, row.story_id);
+    return {
+      id: row.id,
+      sourceId: row.source_id,
+      url: row.url,
+      title: row.title,
+      score: row.score,
+      comments: row.comments,
+      publishedAt: row.published_at,
+      firstSeenAt: row.first_seen_at,
+    };
+  });
+  const stories = buildStories(articles, now);
+
+  const plan: {
+    story_id: number | null;
+    article_ids: number[];
+    title: string;
+    url: string;
+    hot_score: number;
+    source_count: number;
+    published_at: string | null;
+    first_seen_at: string;
+  }[] = stories.map((story) => {
+    const existing = story.articles
+      .map((a) => storyOf.get(a.id))
+      .filter((id): id is number => typeof id === 'number');
+    return {
+      story_id: existing.length > 0 ? Math.min(...existing) : null,
+      article_ids: story.articles.map((a) => a.id),
+      title: story.lead.title,
+      url: story.lead.url,
+      hot_score: story.hotScore,
+      source_count: story.sourceCount,
+      published_at: story.lead.publishedAt?.toISOString() ?? null,
+      first_seen_at: new Date(
+        Math.min(...story.articles.map((a) => a.firstSeenAt.getTime())),
+      ).toISOString(),
+    };
+  });
+
+  // Two groups cannot share a story id: when a story split in two, the first group keeps it and the rest start new ones.
+  const used = new Set<number>();
+  for (const entry of plan) {
+    if (entry.story_id !== null && used.has(entry.story_id)) entry.story_id = null;
+    if (entry.story_id !== null) used.add(entry.story_id);
+  }
+  for (const entry of plan) {
+    if (entry.story_id !== null) continue;
+    const created = await db.query<{ id: number }>(
+      `INSERT INTO stories (title, url, hot_score, source_count, published_at, first_seen_at)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [
+        entry.title,
+        entry.url,
+        entry.hot_score,
+        entry.source_count,
+        entry.published_at,
+        entry.first_seen_at,
+      ],
+    );
+    entry.story_id = created.rows[0].id;
+  }
+  const payload = JSON.stringify(plan);
+  await db.query(
+    `UPDATE stories s
+        SET title = x.title, url = x.url, hot_score = x.hot_score, source_count = x.source_count,
+            published_at = x.published_at, updated_at = now()
+       FROM jsonb_to_recordset($1::jsonb) AS x(
+         story_id bigint, title text, url text, hot_score double precision, source_count integer,
+         published_at timestamptz)
+      WHERE s.id = x.story_id`,
+    [payload],
+  );
+  await db.query(
+    `UPDATE articles a SET story_id = x.story_id
+       FROM jsonb_to_recordset($1::jsonb) AS x(story_id bigint, article_ids jsonb),
+            jsonb_array_elements_text(x.article_ids) AS member(id)
+      WHERE a.id = member.id::bigint AND a.story_id IS DISTINCT FROM x.story_id`,
+    [payload],
+  );
+  await db.query(
+    'DELETE FROM stories s WHERE NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id)',
+  );
+  return plan.length;
+}
+
+export type TopStory = {
+  id: number;
+  title: string;
+  url: string;
+  hotScore: number;
+  sourceCount: number;
+  publishedAt: Date | null;
+};
+
+/** The hottest stories, as of the last refresh. */
+export async function topStories(db: Db, limit = 20): Promise<TopStory[]> {
+  const result = await db.query<{
+    id: number;
+    title: string;
+    url: string;
+    hot_score: number;
+    source_count: number;
+    published_at: Date | null;
+  }>(
+    `SELECT id, title, url, hot_score, source_count, published_at
+       FROM stories ORDER BY hot_score DESC, published_at DESC NULLS LAST, id LIMIT $1`,
+    [limit],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    url: row.url,
+    hotScore: row.hot_score,
+    sourceCount: row.source_count,
+    publishedAt: row.published_at,
+  }));
+}
