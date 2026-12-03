@@ -154,8 +154,8 @@ test('top stories get a summary once, with the daily budget and the source names
 test('a run stops when the daily budget is spent, and a failing story does not stop the others', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
-  // 1500 reserve + 1000 per call against 3000: one call fits, the second does not.
-  const result = await summarizeTop(pool, fakeAi(1000), { dailyTokens: 3000, log: quiet });
+  // 1500 reserve + 1000 per call against 2000: one call fits, the second does not.
+  const result = await summarizeTop(pool, fakeAi(1000), { dailyTokens: 2000, log: quiet });
   assert.deepEqual(result, { made: 1, stopped: 'budget' });
   const failing: SharedAi = {
     summarize(input) {
