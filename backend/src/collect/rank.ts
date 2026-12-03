@@ -26,6 +26,8 @@ export type Story = {
 /** What a "big" score and comment count look like per source, so points from different sources compare. */
 const SCALE: Record<string, { score: number; comments: number }> = {
   'hacker-news': { score: 300, comments: 150 },
+  lobsters: { score: 60, comments: 40 },
+  'dev-to': { score: 150, comments: 30 },
 };
 const DEFAULT_SCALE = { score: 100, comments: 50 };
 /** An item with no points or comments (a feed post, an advisory) still counts: an editor chose to publish it. */
