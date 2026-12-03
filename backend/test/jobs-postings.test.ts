@@ -12,7 +12,14 @@ import type { Http, HttpResponse } from '../src/collect/types.js';
 import { matchesFilters, seoulDate } from '../src/jobs-postings/filters.js';
 import { postingQueue } from '../src/jobs-postings/queue.js';
 import { saramin } from '../src/jobs-postings/saramin.js';
-import { readFilters, savePostings } from '../src/jobs-postings/store.js';
+import {
+  listPostings,
+  listUnnotifiedHighMatches,
+  markNotified,
+  readFilters,
+  saveMatches,
+  savePostings,
+} from '../src/jobs-postings/store.js';
 import type { Posting } from '../src/jobs-postings/types.js';
 import { work24 } from '../src/jobs-postings/work24.js';
 import { HttpError } from '../src/standard/http.js';
@@ -251,7 +258,12 @@ async function ownDatabase(t: TestContext) {
     }
     await admin.end();
   });
-  for (const file of ['003_articles.sql', '005_job_postings.sql', '006_job_posting_tags.sql']) {
+  for (const file of [
+    '003_articles.sql',
+    '005_job_postings.sql',
+    '006_job_posting_tags.sql',
+    '007_job_match.sql',
+  ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
     );
@@ -369,4 +381,42 @@ test('the filter and posting routes validate input and list open and closed post
   const closed = (await send('/api/job-postings?state=closed')).body.postings as unknown[];
   assert.equal(closed.length, 1);
   assert.equal((await send('/api/job-postings?state=nope')).status, 400);
+});
+
+test('match scores are stored, sort the list, and a high match is pushed once', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const run = { startedAt: new Date(), complete: false };
+  await savePostings(
+    pool,
+    's',
+    [posting({ externalId: 'a' }), posting({ externalId: 'b' }), posting({ externalId: 'c' })],
+    run,
+  );
+  const ids = (
+    await pool.query<{ id: number; external_id: string }>(
+      'SELECT id, external_id FROM job_postings',
+    )
+  ).rows;
+  const idOf = (external: string) => ids.find((row) => row.external_id === external)!.id;
+  await saveMatches(pool, [
+    { id: idOf('a'), score: 40, skills: ['go'] },
+    { id: idOf('b'), score: 90, skills: ['typescript', 'node'] },
+  ]);
+  const byMatch = await listPostings(pool, 'open', 'match');
+  assert.deepEqual(
+    byMatch.map((p) => p.matchScore),
+    [90, 40, null],
+  );
+  assert.deepEqual(byMatch[0].matchSkills, ['typescript', 'node']);
+  const high = await listUnnotifiedHighMatches(pool, 70);
+  assert.deepEqual(
+    high.map((h) => h.id),
+    [idOf('b')],
+  );
+  await markNotified(pool, [idOf('b')]);
+  assert.deepEqual(await listUnnotifiedHighMatches(pool, 70), []);
+  // A rescore keeps the push state: it is not sent again.
+  await saveMatches(pool, [{ id: idOf('b'), score: 95, skills: ['typescript'] }]);
+  assert.deepEqual(await listUnnotifiedHighMatches(pool, 70), []);
 });
