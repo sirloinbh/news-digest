@@ -251,7 +251,7 @@ async function ownDatabase(t: TestContext) {
     }
     await admin.end();
   });
-  for (const file of ['003_articles.sql', '005_job_postings.sql']) {
+  for (const file of ['003_articles.sql', '005_job_postings.sql', '006_job_posting_tags.sql']) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
     );

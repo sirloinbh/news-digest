@@ -43,6 +43,7 @@ export const work24: PostingAdapter = {
   name: 'Work24',
   cron: '40 7 * * *',
   keyEnv: 'WORK24_AUTH_KEY',
+  needsKeywords: true,
   async fetch(http, key, keywords) {
     const postings = new Map<string, Posting>();
     let complete = true;

@@ -17,6 +17,7 @@ const posting = (over: Partial<JobPosting>): JobPosting => ({
   firstSeenAt: '2026-12-03T00:00:00Z',
   closedAt: null,
   isNew: true,
+  tags: [],
   ...over,
 });
 

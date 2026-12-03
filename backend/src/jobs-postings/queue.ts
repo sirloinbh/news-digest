@@ -26,20 +26,22 @@ export function postingQueue(
     schedule: adapter.cron,
     expireInSeconds: 300,
     async handler() {
-      const key = env[adapter.keyEnv];
-      if (!key) {
+      const key = adapter.keyEnv ? (env[adapter.keyEnv] ?? '') : '';
+      if (adapter.keyEnv && !key) {
         log({ event: 'jobs_skipped', source: adapter.id, reason: `${adapter.keyEnv} is not set` });
         return { skipped: 'no key' };
       }
       const filters = await readFilters(db);
-      if (filters.keywords.length === 0) {
+      if (adapter.needsKeywords && filters.keywords.length === 0) {
         log({ event: 'jobs_skipped', source: adapter.id, reason: 'no keywords set' });
         return { skipped: 'no keywords' };
       }
       const startedAt = new Date();
       try {
         const result = await adapter.fetch(http, key, filters.keywords);
-        const postings = result.postings.filter((posting) => matchesFilters(posting, filters));
+        const postings = adapter.needsKeywords
+          ? result.postings.filter((posting) => matchesFilters(posting, filters))
+          : result.postings;
         const saved = await savePostings(db, adapter.id, postings, {
           startedAt,
           complete: result.complete,
@@ -52,10 +54,8 @@ export function postingQueue(
         log({ event: 'jobs_done', source: adapter.id, fetched: postings.length, ...saved });
         return { fetched: postings.length, ...saved };
       } catch (error) {
-        const message = (error instanceof Error ? error.message : String(error)).replaceAll(
-          key,
-          '***',
-        );
+        const raw = error instanceof Error ? error.message : String(error);
+        const message = key ? raw.replaceAll(key, '***') : raw;
         await recordFailure(db, source, message).catch(() => undefined);
         log({
           level: 'error',

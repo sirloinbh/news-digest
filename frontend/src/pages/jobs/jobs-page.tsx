@@ -30,6 +30,7 @@ export type JobPosting = {
   firstSeenAt: string;
   closedAt: string | null;
   isNew: boolean;
+  tags: string[];
 };
 
 const FILTERS_PATH = '/api/job-filters';
@@ -142,6 +143,15 @@ function Postings({ state }: { state: 'open' | 'closed' }) {
               {posting.source}
               {posting.deadline ? ` · Deadline ${posting.deadline}` : ' · No fixed deadline'}
             </p>
+            {posting.tags.length > 0 && (
+              <ul aria-label="Stack" className="flex flex-wrap gap-1">
+                {posting.tags.map((tag) => (
+                  <li key={tag}>
+                    <Badge variant="outline">{tag}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           {posting.closedAt ? (
             <Badge variant="secondary">Closed</Badge>
@@ -161,8 +171,9 @@ export function JobsPage() {
     <section aria-labelledby="jobs-title" className="flex flex-col gap-4">
       <h1 id="jobs-title">Jobs</h1>
       <p className="text-body text-muted-foreground">
-        New developer postings from Saramin and Work24, collected daily with your filters. Postings
-        that are no longer listed or whose deadline has passed are marked closed.
+        New developer postings from Saramin and Work24 (collected with your filters) and remote or
+        Korea posts from the monthly Hacker News hiring thread. Postings that are no longer listed
+        or whose deadline has passed are marked closed.
       </p>
       {filters.isPending && <LoadingRegion label="Loading filters" shape="card" />}
       {filters.isError && (
@@ -180,7 +191,8 @@ export function JobsPage() {
       />
       <Postings state={state} />
       <p className="text-caption text-muted-foreground">
-        Powered by Saramin and Work24. Each posting links to its source.
+        Powered by Saramin and Work24; Hacker News comments are shown as their first line. Each
+        posting links to its source.
       </p>
     </section>
   );

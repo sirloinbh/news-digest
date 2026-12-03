@@ -50,20 +50,21 @@ export async function savePostings(
       experience_max: p.experienceMax,
       deadline: p.deadline,
       posted_at: p.postedAt?.toISOString() ?? null,
+      tags: p.tags ?? [],
     }));
     const result = await db.query<{ inserted: boolean }>(
       `INSERT INTO job_postings (source_id, external_id, url, title, company, location, experience,
-                                 experience_min, experience_max, deadline, posted_at)
+                                 experience_min, experience_max, deadline, posted_at, tags)
        SELECT $1, x.external_id, x.url, x.title, x.company, x.location, x.experience,
-              x.experience_min, x.experience_max, x.deadline, x.posted_at
+              x.experience_min, x.experience_max, x.deadline, x.posted_at, x.tags
          FROM jsonb_to_recordset($2::jsonb) AS x(
            external_id text, url text, title text, company text, location text, experience text,
-           experience_min integer, experience_max integer, deadline date, posted_at timestamptz)
+           experience_min integer, experience_max integer, deadline date, posted_at timestamptz, tags jsonb)
        ON CONFLICT (source_id, external_id) DO UPDATE
           SET url = EXCLUDED.url, title = EXCLUDED.title, company = EXCLUDED.company,
               location = EXCLUDED.location, experience = EXCLUDED.experience,
               experience_min = EXCLUDED.experience_min, experience_max = EXCLUDED.experience_max,
-              deadline = EXCLUDED.deadline, last_seen_at = now(), closed_at = NULL
+              deadline = EXCLUDED.deadline, tags = EXCLUDED.tags, last_seen_at = now(), closed_at = NULL
        RETURNING (xmax = 0) AS inserted`,
       [sourceId, JSON.stringify(rows)],
     );
@@ -91,6 +92,7 @@ export type PostingRow = {
   firstSeenAt: string;
   closedAt: string | null;
   isNew: boolean;
+  tags: string[];
 };
 
 export async function listPostings(db: Db, state: 'open' | 'closed'): Promise<PostingRow[]> {
@@ -106,9 +108,10 @@ export async function listPostings(db: Db, state: 'open' | 'closed'): Promise<Po
     first_seen_at: Date;
     closed_at: Date | null;
     is_new: boolean;
+    tags: string[];
   }>(
     `SELECT p.id, s.name AS source, p.url, p.title, p.company, p.location, p.experience, p.deadline,
-            p.first_seen_at, p.closed_at, (p.first_seen_at > now() - interval '2 days') AS is_new
+            p.first_seen_at, p.closed_at, p.tags, (p.first_seen_at > now() - interval '2 days') AS is_new
        FROM job_postings p JOIN sources s ON s.id = p.source_id
       WHERE (p.closed_at IS NULL) = ($1 = 'open')
       ORDER BY CASE WHEN $1 = 'open' THEN p.first_seen_at ELSE p.closed_at END DESC, p.id DESC
@@ -127,5 +130,6 @@ export async function listPostings(db: Db, state: 'open' | 'closed'): Promise<Po
     firstSeenAt: row.first_seen_at.toISOString(),
     closedAt: row.closed_at?.toISOString() ?? null,
     isNew: row.is_new,
+    tags: row.tags,
   }));
 }
