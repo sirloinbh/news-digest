@@ -50,6 +50,7 @@ async function ownDatabase(t: TestContext) {
     '011_summaries.sql',
     '014_story_state.sql',
     '017_feed_settings.sql',
+    '019_held_securities.sql',
     '015_briefings.sql',
   ]) {
     await pool.query(

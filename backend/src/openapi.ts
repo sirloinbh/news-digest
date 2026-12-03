@@ -91,6 +91,24 @@ export const operations: Record<string, Operation> = {
     summary: 'List the newest security news articles (at most 100)',
     status: [200],
   },
+  'GET /api/push/config': {
+    summary:
+      'Tell whether Web Push is set up and give the VAPID public key the browser subscribes with',
+    status: [200],
+  },
+  'PUT /api/push/subscription': {
+    summary:
+      'Save this browser as a Web Push device (a PushSubscription.toJSON() with an https endpoint)',
+    status: [200, 400, 503],
+  },
+  'DELETE /api/push/subscription': {
+    summary: 'Remove a Web Push device by its endpoint ({ endpoint })',
+    status: [200, 400],
+  },
+  'POST /api/push/test': {
+    summary: 'Send a test notification to every subscribed device',
+    status: [200, 503],
+  },
   'GET /api/jobs/status': {
     summary: 'Get the background job queues, recent and failed jobs, and schedules',
     // 503 also when background jobs are off, still starting, or failed to start.

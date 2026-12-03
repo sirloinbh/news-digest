@@ -7,6 +7,7 @@ import { Toaster } from './components/ui/sonner';
 import { BriefingPage } from './pages/briefing/briefing-page';
 import { FeedPage } from './pages/feed/feed-page';
 import { JobsPage } from './pages/jobs/jobs-page';
+import { PushControl } from './pages/push/push-control';
 import { SecurityPage } from './pages/security/security-page';
 import { AccountActions, SignInGate } from './sign-in';
 
@@ -28,7 +29,16 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <SignInGate>
-          <AppShell appName="News Digest" nav={nav} actions={<AccountActions />}>
+          <AppShell
+            appName="News Digest"
+            nav={nav}
+            actions={
+              <>
+                <PushControl />
+                <AccountActions />
+              </>
+            }
+          >
             <Routes>
               <Route path={pages.feed} element={<FeedPage />} />
               <Route path={pages.briefing} element={<BriefingPage />} />

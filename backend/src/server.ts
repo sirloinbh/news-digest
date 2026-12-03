@@ -11,12 +11,14 @@ import { collectQueue } from './collect/queue.js';
 import { dartDisclosures } from './collect/sources/dart.js';
 import { naverNews } from './collect/sources/economy-news.js';
 import { createStarHistory, githubRising } from './collect/sources/github-rising.js';
+import { createHoldingsClient, holdingsQueue } from './economy/holdings.js';
 import { indicatorQueue } from './economy/queue.js';
 import { createCareerClient } from './jobs-postings/career.js';
 import { POSTING_ADAPTERS } from './jobs-postings/index.js';
 import { matchQueue } from './jobs-postings/match-queue.js';
 import { postingQueue } from './jobs-postings/queue.js';
 import { createApplicationSaver } from './jobs-postings/save.js';
+import { createPush, criticalNotifier, highMatchNotifier, pushLog } from './push.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
 import { criticalQueue } from './security-alerts/critical.js';
 import { createAlertReader } from './security-alerts/github.js';
@@ -50,8 +52,11 @@ const applicationSaver = process.env.AI_SERVICE_TOKEN
       token: process.env.AI_SERVICE_TOKEN,
     })
   : undefined;
+// Web Push (#42) needs the three VAPID values (a user step); without them push is off and the jobs mark nothing.
+const push = createPush();
 const server = createApp(pool, {
   auth,
+  push,
   jobsStatus: jobs.status,
   applicationSaver,
   toolsPublicKey: process.env.AI_TOOLS_PUBLIC_KEY,
@@ -103,6 +108,14 @@ const naverAdapters =
 // DART needs a personal key (a user step); without it there is no disclosure collector. ECOS needs its key for the
 // indicator job, which only logs that it skipped without one.
 const dartAdapters = process.env.DART_API_KEY ? [dartDisclosures(process.env.DART_API_KEY)] : [];
+// The holdings I have in mock-trading come through the same shared-ai service token (read tool, #31); without it
+// there are no holdings and no badge.
+const holdings = process.env.AI_SERVICE_TOKEN
+  ? createHoldingsClient({
+      url: process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111',
+      token: process.env.AI_SERVICE_TOKEN,
+    })
+  : undefined;
 void jobs.start(
   () => new PgBoss(jobBossOptions(databaseUrl)),
   (boss) =>
@@ -123,7 +136,7 @@ void jobs.start(
           logJob,
         ),
         ...POSTING_ADAPTERS.map((adapter) => postingQueue(pool, adapter, http, logJob)),
-        matchQueue(pool, career, logJob),
+        matchQueue(pool, career, logJob, push && highMatchNotifier(pool, push.send, pushLog)),
         dependencyQueue(
           pool,
           github,
@@ -131,10 +144,10 @@ void jobs.start(
           reposFromEnv(process.env.SECURITY_REPOS),
           logJob,
         ),
-        // The push channel is lane-5's shared module (#42); until it is wired in, nothing is pushed or marked.
-        criticalQueue(pool, logJob),
+        criticalQueue(pool, logJob, push && criticalNotifier(pool, push.send, pushLog)),
         alertQueue(pool, alertReader, reposFromEnv(process.env.SECURITY_REPOS), logJob),
         ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
+        holdingsQueue(pool, holdings, logJob),
         indicatorQueue(pool, process.env.ECOS_API_KEY, http, logJob),
         ...summaries,
         // No push channel yet (#42): the briefing is stored and shown on its page; the push joins when it exists.
