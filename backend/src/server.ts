@@ -11,6 +11,7 @@ import { collectQueue } from './collect/queue.js';
 import { dartDisclosures } from './collect/sources/dart.js';
 import { naverNews } from './collect/sources/economy-news.js';
 import { createStarHistory, githubRising } from './collect/sources/github-rising.js';
+import { createHoldingsClient, holdingsQueue } from './economy/holdings.js';
 import { indicatorQueue } from './economy/queue.js';
 import { createCareerClient } from './jobs-postings/career.js';
 import { POSTING_ADAPTERS } from './jobs-postings/index.js';
@@ -103,6 +104,14 @@ const naverAdapters =
 // DART needs a personal key (a user step); without it there is no disclosure collector. ECOS needs its key for the
 // indicator job, which only logs that it skipped without one.
 const dartAdapters = process.env.DART_API_KEY ? [dartDisclosures(process.env.DART_API_KEY)] : [];
+// The holdings I have in mock-trading come through the same shared-ai service token (read tool, #31); without it
+// there are no holdings and no badge.
+const holdings = process.env.AI_SERVICE_TOKEN
+  ? createHoldingsClient({
+      url: process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111',
+      token: process.env.AI_SERVICE_TOKEN,
+    })
+  : undefined;
 void jobs.start(
   () => new PgBoss(jobBossOptions(databaseUrl)),
   (boss) =>
@@ -135,6 +144,7 @@ void jobs.start(
         criticalQueue(pool, logJob),
         alertQueue(pool, alertReader, reposFromEnv(process.env.SECURITY_REPOS), logJob),
         ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
+        holdingsQueue(pool, holdings, logJob),
         indicatorQueue(pool, process.env.ECOS_API_KEY, http, logJob),
         ...summaries,
         // No push channel yet (#42): the briefing is stored and shown on its page; the push joins when it exists.
