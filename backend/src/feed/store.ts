@@ -1,0 +1,121 @@
+import type { Db } from '../routes/shared.js';
+import { NON_DEV_SOURCES, type Topic, topicSources } from './topics.js';
+
+export type FeedItem = {
+  id: number;
+  title: string;
+  url: string;
+  /** The Korean summary; null while the story has none (the screen then shows only the title and link). */
+  summary: string | null;
+  tags: string[];
+  sources: string[];
+  hotScore: number;
+  publishedAt: string | null;
+  read: boolean;
+  bookmarked: boolean;
+};
+
+export type FeedQuery = {
+  topic: Topic;
+  q: string;
+  bookmarked: boolean;
+  unread: boolean;
+  limit: number;
+  offset: number;
+};
+
+type Row = {
+  id: number;
+  title: string;
+  url: string;
+  summary_ko: string | null;
+  summary_tags: string[] | null;
+  sources: string[] | null;
+  hot_score: number;
+  published_at: Date | null;
+  read_at: Date | null;
+  bookmarked_at: Date | null;
+};
+
+/** Escapes `%`, `_` and `\` so a search term is matched literally by ILIKE. */
+const likePattern = (term: string) => `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+/**
+ * One page of the feed: the hottest stories of a topic, with the summary, the read and bookmark state and the source
+ * names. The search matches titles and summaries. `dev` is every story that has an article from a source that no
+ * other topic lists; the other topics need an article from one of their sources.
+ */
+export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
+  const params: unknown[] = [];
+  const add = (value: unknown) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+  const where: string[] = [];
+  if (query.topic === 'dev') {
+    where.push(
+      `EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id <> ALL(${add([...NON_DEV_SOURCES])}::text[]))`,
+    );
+  } else {
+    where.push(
+      `EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id = ANY(${add([...topicSources(query.topic)])}::text[]))`,
+    );
+  }
+  if (query.q) {
+    const pattern = add(likePattern(query.q));
+    where.push(`(s.title ILIKE ${pattern} OR m.summary_ko ILIKE ${pattern})`);
+  }
+  if (query.bookmarked) where.push('st.bookmarked_at IS NOT NULL');
+  if (query.unread) where.push('st.read_at IS NULL');
+  const limit = add(query.limit);
+  const offset = add(query.offset);
+  const result = await db.query<Row>(
+    `SELECT s.id, s.title, s.url, m.summary_ko, m.tags AS summary_tags, s.hot_score, s.published_at,
+            st.read_at, st.bookmarked_at,
+            (SELECT array_agg(DISTINCT src.name ORDER BY src.name) FROM articles a JOIN sources src ON src.id = a.source_id
+              WHERE a.story_id = s.id) AS sources
+       FROM stories s
+       LEFT JOIN story_summaries m ON m.story_id = s.id
+       LEFT JOIN story_state st ON st.story_id = s.id
+      WHERE ${where.join(' AND ')}
+      ORDER BY s.hot_score DESC, s.published_at DESC NULLS LAST, s.id
+      LIMIT ${limit} OFFSET ${offset}`,
+    params,
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    title: row.title,
+    url: row.url,
+    summary: row.summary_ko,
+    tags: row.summary_tags ?? [],
+    sources: row.sources ?? [],
+    hotScore: Number(row.hot_score),
+    publishedAt: row.published_at ? row.published_at.toISOString() : null,
+    read: row.read_at !== null,
+    bookmarked: row.bookmarked_at !== null,
+  }));
+}
+
+/** Sets the read and/or bookmark flag of a story. Returns false when the story does not exist. */
+export async function setStoryState(
+  db: Db,
+  id: number,
+  state: { read?: boolean; bookmarked?: boolean },
+): Promise<boolean> {
+  const exists = await db.query('SELECT 1 FROM stories WHERE id = $1', [id]);
+  if ((exists.rowCount ?? 0) === 0) return false;
+  await db.query('INSERT INTO story_state (story_id) VALUES ($1) ON CONFLICT DO NOTHING', [id]);
+  if (state.read !== undefined) {
+    await db.query(
+      `UPDATE story_state SET read_at = CASE WHEN $2::boolean THEN COALESCE(read_at, now()) END WHERE story_id = $1`,
+      [id, state.read],
+    );
+  }
+  if (state.bookmarked !== undefined) {
+    await db.query(
+      `UPDATE story_state SET bookmarked_at = CASE WHEN $2::boolean THEN COALESCE(bookmarked_at, now()) END WHERE story_id = $1`,
+      [id, state.bookmarked],
+    );
+  }
+  return true;
+}

@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+import { Pool } from 'pg';
+
+import { createApp } from '../src/app.js';
+import { feedQuery, stateBody } from '../src/feed/routes.js';
+
+// The feed query and its read and bookmark state (#6). Made-up stories only.
+
+test('the feed query has defaults and bounds', () => {
+  assert.deepEqual(feedQuery.parse({}), {
+    topic: 'dev',
+    q: '',
+    bookmarked: false,
+    unread: false,
+    limit: 30,
+    offset: 0,
+  });
+  assert.equal(feedQuery.safeParse({ topic: 'jobs' }).success, false);
+  assert.equal(feedQuery.safeParse({ limit: '101' }).success, false);
+  assert.equal(feedQuery.parse({ bookmarked: 'true', q: '  rust ' }).q, 'rust');
+  assert.equal(stateBody.safeParse({}).success, false);
+  assert.equal(stateBody.safeParse({ read: true }).success, true);
+});
+
+async function ownDatabase(t: TestContext) {
+  const source = new URL(process.env.TEST_DATABASE_URL ?? '');
+  const name = `feed_test_${process.pid}_${randomBytes(4).toString('hex')}`;
+  const adminUrl = new URL(source);
+  adminUrl.pathname = '/postgres';
+  const admin = new Pool({ connectionString: adminUrl.toString(), max: 1 });
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(source);
+  url.pathname = `/${name}`;
+  const pool = new Pool({ connectionString: url.toString() });
+  pool.on('error', () => undefined);
+  t.after(async () => {
+    await pool.end();
+    for (let tries = 0; ; tries++) {
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+        break;
+      } catch (error) {
+        if ((error as { code?: string }).code !== '55006' || tries >= 50) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    await admin.end();
+  });
+  for (const file of [
+    '003_articles.sql',
+    '004_stories.sql',
+    '011_summaries.sql',
+    '014_story_state.sql',
+  ]) {
+    await pool.query(
+      readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
+    );
+  }
+  await pool.query(
+    "INSERT INTO sources (id, name) VALUES ('hacker-news', 'Hacker News'), ('cisa-kev', 'CISA KEV')",
+  );
+  // Story 1 and 2 are developer stories, 3 is a security story. Hotness orders them 1, 2, 3.
+  const stories: [string, string, number][] = [
+    ['Rust 2.0 released', 'hacker-news', 9],
+    ['100% fast_build tips', 'hacker-news', 8],
+    ['Exploited flaw in a router', 'cisa-kev', 7],
+  ];
+  for (const [i, [title, source, hot]] of stories.entries()) {
+    const story = await pool.query<{ id: number }>(
+      'INSERT INTO stories (title, url, hot_score) VALUES ($1, $2, $3) RETURNING id',
+      [title, `https://a.example/${i + 1}`, hot],
+    );
+    await pool.query(
+      'INSERT INTO articles (source_id, url, url_key, title, story_id) VALUES ($1, $2, $3, $4, $5)',
+      [source, `https://a.example/${i + 1}`, `a.example/${i + 1}`, title, story.rows[0].id],
+    );
+  }
+  await pool.query(
+    `INSERT INTO story_summaries (story_id, url_key, summary_ko, tags, model, tokens)
+     VALUES (1, 'a.example/1', '러스트 새 버전이 나왔습니다', '["rust"]', 'shared-ai', 10)`,
+  );
+  return pool;
+}
+
+type Item = {
+  id: number;
+  title: string;
+  summary: string | null;
+  tags: string[];
+  sources: string[];
+  read: boolean;
+  bookmarked: boolean;
+};
+
+test('tabs, search, read and bookmark state work over the API', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const server = createApp(pool).listen(0);
+  t.after(() => void server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const send = async (path: string, init?: RequestInit) => {
+    const res = await fetch(base + path, {
+      headers: { 'content-type': 'application/json' },
+      ...init,
+    });
+    return { status: res.status, body: (await res.json()) as { items?: Item[] } };
+  };
+  const feed = async (query = '') => (await send(`/api/feed${query}`)).body.items!;
+
+  const dev = await feed();
+  assert.deepEqual(
+    dev.map((item) => item.title),
+    ['Rust 2.0 released', '100% fast_build tips'],
+  );
+  assert.equal(dev[0].summary, '러스트 새 버전이 나왔습니다');
+  assert.deepEqual(dev[0].tags, ['rust']);
+  assert.deepEqual(dev[0].sources, ['Hacker News']);
+  assert.equal(dev[1].summary, null);
+  assert.deepEqual(
+    (await feed('?topic=security')).map((item) => item.title),
+    ['Exploited flaw in a router'],
+  );
+  assert.deepEqual(await feed('?topic=economy'), []);
+
+  // The search matches titles and summaries, and `%` and `_` are literal.
+  assert.deepEqual(
+    (await feed('?q=%EB%9F%AC%EC%8A%A4%ED%8A%B8')).map((item) => item.id),
+    [1],
+  );
+  assert.deepEqual(
+    (await feed('?q=100%25')).map((item) => item.id),
+    [2],
+  );
+  assert.deepEqual(await feed('?q=%25'), [dev[1]]);
+  assert.equal((await feed('?q=fast_b')).length, 1);
+  assert.deepEqual(await feed('?q=fastXbuild'), []);
+
+  // Read and bookmark state.
+  const put = (id: number, body: unknown) =>
+    send(`/api/feed/${id}/state`, { method: 'PUT', body: JSON.stringify(body) });
+  assert.equal((await put(1, { read: true })).status, 200);
+  assert.equal((await put(2, { bookmarked: true })).status, 200);
+  const after = await feed();
+  assert.deepEqual(
+    after.map((item) => [item.read, item.bookmarked]),
+    [
+      [true, false],
+      [false, true],
+    ],
+  );
+  assert.deepEqual(
+    (await feed('?unread=true')).map((item) => item.id),
+    [2],
+  );
+  assert.deepEqual(
+    (await feed('?bookmarked=true')).map((item) => item.id),
+    [2],
+  );
+  // Setting one flag keeps the other, and a flag can be cleared.
+  await put(1, { bookmarked: true });
+  await put(1, { read: false });
+  const first = (await feed())[0];
+  assert.deepEqual([first.read, first.bookmarked], [false, true]);
+  assert.equal((await put(999, { read: true })).status, 404);
+  assert.equal((await put(1, {})).status, 400);
+});
