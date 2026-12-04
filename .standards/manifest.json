@@ -1,5 +1,5 @@
 {
-  "centralSha": "5c47107e1fcfa72f7c8e29f1c3efe1533c302713",
+  "centralSha": "1ef99769184152e931fbef13040c1241ccc66dc7",
   "profile": "app",
   "project": "news-digest",
   "files": {
@@ -1528,7 +1528,7 @@
     },
     "knip.json": {
       "mode": "full",
-      "sha256": "16c0278ef6996850c01fd37ed8b47bbd14bbfc450e6a17b99c5b72ca50b69662",
+      "sha256": "3d92c4654b22e7dd8920a9308337fffa1c8dd738b65542701114c04898c7e840",
       "source": "templates/app/knip.json"
     },
     "LICENSE": {
