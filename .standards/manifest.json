@@ -1,5 +1,5 @@
 {
-  "centralSha": "cbbd142430819687de2ecfa169694eb82d847c3b",
+  "centralSha": "968e2968658f209d5720c996bbf01cc8cc30288d",
   "profile": "app",
   "project": "news-digest",
   "files": {
@@ -145,7 +145,7 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "full",
-      "sha256": "c9502a69b04268bf1ce309087693a424c33adcc4c04cc8e054138e915888147e",
+      "sha256": "f14365ef3d8534199a54315f44615ca4cd1f300cf822b636194e2d2f63d9da57",
       "source": "templates/app/.github/workflows/ci.yml.tmpl"
     },
     ".gitignore": {
@@ -610,7 +610,7 @@
     "frontend/public/sw.js": {
       "mode": "full",
       "sha256": "2f1fcd4cc1ff75fe95619ae5a9a86c2a91a4970119a41b4c56b2d8a30477fec7",
-      "source": "templates/app/frontend/public/sw.js"
+      "source": "templates/app/frontend/public/sw.js.tmpl"
     },
     "frontend/public/theme-init.js": {
       "mode": "full",
@@ -1319,17 +1319,17 @@
     },
     "frontend/src/level/level-page.test.tsx": {
       "mode": "full",
-      "sha256": "bb1a9ad913133f4921a397612c2cbe933ce28ef0bded7af71ccbe287bd279ebb",
+      "sha256": "26f0d4b1291c9640a5cbca999ba249564e3dcb2141e441ccd2d39d48edfbd90c",
       "source": "templates/query/frontend/src/level/level-page.test.tsx"
     },
     "frontend/src/level/level-page.tsx": {
       "mode": "full",
-      "sha256": "b569dde3619f172467f35bd422b40e6962aecb2acefda510391f1d481d0fe8b3",
+      "sha256": "4b4e816e7696af699123095dcbeb30163007bf661003fa7d2dae68bbd6ce03ce",
       "source": "templates/query/frontend/src/level/level-page.tsx"
     },
     "frontend/src/level/level-setup.tsx": {
       "mode": "full",
-      "sha256": "5c46f63615a7e78e2237eca52e8d28db2b910fdeaa6e7b5fac87180e42c9f023",
+      "sha256": "74b48e7b8703c39c6705c3c2d0f92a3f57b5a8a924ddfa38b018705848dc1598",
       "source": "templates/query/frontend/src/level/level-setup.tsx"
     },
     "frontend/src/lib/ai-chat.test.ts": {
@@ -1484,7 +1484,7 @@
     },
     "frontend/src/service-worker.test.tsx": {
       "mode": "full",
-      "sha256": "001906baa70c65f2bec7fb2b32882894817fd7f751e7a683cc4b0fd0452582b4",
+      "sha256": "81a91c52b93cff4946c2fe5b4acb018bb8ef29896de5ee68fc65b0f23eec72ea",
       "source": "templates/ui/frontend/src/service-worker.test.tsx"
     },
     "frontend/src/service-worker.ts": {
