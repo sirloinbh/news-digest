@@ -3,7 +3,7 @@ import type { JobLog, JobQueue } from '../standard/jobs.js';
 import { type Briefing, makeBriefing, markBriefingNotified } from './store.js';
 
 /**
- * Delivers the push for a briefing; true when it was delivered. Undefined while no push channel is set up (#42): the
+ * Delivers the push for a briefing; true when it was delivered. Undefined while the push is off (no VAPID keys): the
  * briefing is then only stored and shown on the page.
  */
 export type NotifyBriefing = (briefing: Briefing) => Promise<boolean>;

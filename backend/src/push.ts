@@ -1,5 +1,8 @@
 import * as webpush from 'web-push';
 
+import type { NotifyBriefing } from './briefing/queue.js';
+import type { Briefing } from './briefing/store.js';
+import { TOPICS } from './feed/topics.js';
 import type { NotifyHighMatches } from './jobs-postings/match-queue.js';
 import type { HighMatch } from './jobs-postings/store.js';
 import type { CriticalAlert, NotifyCritical } from './security-alerts/critical.js';
@@ -94,4 +97,31 @@ export function highMatchNotifier(db: PushDb, send: SendPush, log?: Log): Notify
 
 export function criticalNotifier(db: PushDb, send: SendPush, log?: Log): NotifyCritical {
   return (alerts) => deliver(db, send, alerts, criticalMessage(alerts), log);
+}
+
+const TOPIC_LABEL = { dev: 'Dev', security: 'Security', economy: 'Economy' } as const;
+const MAX_TITLE = 60;
+const clip = (title: string) =>
+  title.length > MAX_TITLE ? `${title.slice(0, MAX_TITLE - 1)}…` : title;
+
+/** The top story of each topic that has one, one line each; null when the briefing has no story at all. */
+export function briefingMessage(briefing: Briefing): PushMessage | null {
+  const lines = TOPICS.flatMap((topic) => {
+    const top = briefing.topics[topic]?.[0];
+    return top ? [`${TOPIC_LABEL[topic]}: ${clip(top.title)}`] : [];
+  });
+  if (lines.length === 0) return null;
+  return { title: 'Morning briefing', body: lines.join('\n'), url: '/briefing', tag: 'briefing' };
+}
+
+/**
+ * Delivers the briefing push; true when a device received it. A briefing with no story has nothing to say, so it counts
+ * as delivered and is not retried all morning.
+ */
+export function briefingNotifier(db: PushDb, send: SendPush, log?: Log): NotifyBriefing {
+  return async (briefing) => {
+    const message = briefingMessage(briefing);
+    if (!message) return true;
+    return (await sendToAll(db, send, message, { log })).sent > 0;
+  };
 }

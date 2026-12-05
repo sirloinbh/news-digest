@@ -18,7 +18,13 @@ import { POSTING_ADAPTERS } from './jobs-postings/index.js';
 import { matchQueue } from './jobs-postings/match-queue.js';
 import { postingQueue } from './jobs-postings/queue.js';
 import { createApplicationSaver } from './jobs-postings/save.js';
-import { createPush, criticalNotifier, highMatchNotifier, pushLog } from './push.js';
+import {
+  briefingNotifier,
+  createPush,
+  criticalNotifier,
+  highMatchNotifier,
+  pushLog,
+} from './push.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
 import { criticalQueue } from './security-alerts/critical.js';
 import { createAlertReader } from './security-alerts/github.js';
@@ -150,8 +156,11 @@ void jobs.start(
         holdingsQueue(pool, holdings, logJob),
         indicatorQueue(pool, process.env.ECOS_API_KEY, http, logJob),
         ...summaries,
-        // No push channel yet (#42): the briefing is stored and shown on its page; the push joins when it exists.
-        briefingQueue(pool, logJob, { cron: process.env.BRIEFING_CRON }),
+        // Without VAPID keys the briefing is only stored and shown on its page.
+        briefingQueue(pool, logJob, {
+          cron: process.env.BRIEFING_CRON,
+          notify: push && briefingNotifier(pool, push.send, pushLog),
+        }),
       ],
       { mode },
     ),
