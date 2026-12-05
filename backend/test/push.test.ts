@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import { matchQueue } from '../src/jobs-postings/match-queue.js';
 import {
+  briefingMessage,
+  briefingNotifier,
   createPush,
   criticalMessage,
   criticalNotifier,
@@ -161,4 +163,42 @@ test('a fixture high match sends a push and is marked notified; a failed one is 
   );
   assert.deepEqual(await retry.handler({}, job), { scored: 0, high: 1, pushed: 0 });
   assert.deepEqual(marked, []);
+});
+
+const story = (title: string) => ({
+  id: 1,
+  title,
+  url: 'https://x.example',
+  summary: null,
+  sources: ['s'],
+});
+const briefing = (over: Partial<Record<'dev' | 'security' | 'economy', string>> = {}) => ({
+  day: '2026-12-05',
+  notified: false,
+  topics: {
+    dev: over.dev ? [story(over.dev)] : [],
+    security: over.security ? [story(over.security)] : [],
+    economy: over.economy ? [story(over.economy)] : [],
+  },
+});
+
+test('the briefing push names the top story of each topic and opens the briefing page', () => {
+  const message = briefingMessage(briefing({ dev: 'Vite 9', economy: 'Rates held' }));
+  assert.equal(message?.title, 'Morning briefing');
+  assert.equal(message?.body, 'Dev: Vite 9\nEconomy: Rates held');
+  assert.equal(message?.url, '/briefing');
+  assert.equal(briefingMessage(briefing()), null);
+});
+
+test('a delivered briefing counts; no device or a failed send is retried; an empty one is not sent', async () => {
+  const push = recorder();
+  const one = fakePushDb(['https://push.example/a']);
+  assert.equal(await briefingNotifier(one, push.send)(briefing({ dev: 'Vite 9' })), true);
+  assert.equal(push.sent[0]?.payload.url, '/briefing');
+  assert.equal(await briefingNotifier(fakePushDb([]), push.send)(briefing({ dev: 'A' })), false);
+  const down = recorder(() => new Error('down'));
+  assert.equal(await briefingNotifier(one, down.send)(briefing({ dev: 'A' })), false);
+  const before = push.sent.length;
+  assert.equal(await briefingNotifier(one, push.send)(briefing()), true);
+  assert.equal(push.sent.length, before);
 });
