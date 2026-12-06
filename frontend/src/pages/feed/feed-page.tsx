@@ -80,7 +80,7 @@ function Story({ item, onChanged }: { item: FeedItem; onChanged: () => void }) {
           )}
           <ExternalLink
             href={item.url}
-            className={cn(item.read && 'text-muted-foreground')}
+            className={cn('min-w-0 wrap-anywhere', item.read && 'text-muted-foreground')}
             onClick={() => {
               if (!item.read) state.mutate({ read: true });
             }}
@@ -92,7 +92,9 @@ function Story({ item, onChanged }: { item: FeedItem; onChanged: () => void }) {
           </ExternalLink>
         </div>
         {item.summary && (
-          <p className="text-body-sm whitespace-pre-line text-foreground">{item.summary}</p>
+          <p className="text-body-sm wrap-anywhere whitespace-pre-line text-foreground">
+            {item.summary}
+          </p>
         )}
         <p className="text-caption text-muted-foreground">
           {[item.sources.join(', '), day(item.publishedAt)].filter(Boolean).join(' · ')}
