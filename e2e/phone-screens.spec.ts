@@ -17,10 +17,13 @@ for (const { path, heading } of screens) {
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
     // Let the screen load its data (or its empty state) before measuring.
     await page.waitForLoadState('networkidle');
+    // The skip link (href="#...") hides itself off screen until it is focused, so it is not measured.
 
     const width = page.viewportSize()?.width ?? 0;
     const controls = await page
-      .locator('button:visible, a[href]:visible, input:visible, select:visible, textarea:visible')
+      .locator(
+        'button:visible, a[href]:not([href^="#"]):visible, input:visible, select:visible, textarea:visible',
+      )
       .evaluateAll((elements) =>
         elements.map((element) => {
           const box = element.getBoundingClientRect();
