@@ -1,5 +1,3 @@
-import { ShieldAlertIcon } from 'lucide-react';
-
 import { LineChart } from '../../components/chart/chart';
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
@@ -7,6 +5,7 @@ import { LoadFailed, LoadingRegion } from '../../components/load-state/load-stat
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
 import { StatCard } from '../../components/ui/stat-card';
+import { LockedIcon } from '../../lib/icons';
 import { apiKey, useApiQuery } from '../../lib/query';
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
@@ -76,7 +75,7 @@ export function AlertsPanel() {
             }
             value={String(totals[severity])}
             unit="open"
-            icon={<ShieldAlertIcon aria-hidden className="size-4" />}
+            icon={<LockedIcon aria-hidden className="size-4" />}
             foot={`${repos.filter((r) => r.counts[severity] > 0).length} repos`}
           />
         ))}
