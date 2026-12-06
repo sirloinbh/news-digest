@@ -1,5 +1,5 @@
 {
-  "centralSha": "97df7ae3b8cb66667ebed1b1a1f015f91cc363a6",
+  "centralSha": "fa6c35fb2880d2a139c91cafdc1bf99142b0eedc",
   "profile": "app",
   "project": "news-digest",
   "files": {
@@ -496,7 +496,7 @@
     },
     "deploy/report.sh": {
       "mode": "full",
-      "sha256": "858a65f7366c145b977b5ea3714a1b93d25d9947a0dcf909a25d325dda4a9061",
+      "sha256": "8bd571516d2a7dc087dc5908ddafe14fbb54f4459b324945ce9bf63eda819ba7",
       "source": "templates/deploy/deploy/report.sh.tmpl"
     },
     "deploy/report.timer": {
