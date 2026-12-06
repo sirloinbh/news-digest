@@ -1,0 +1,87 @@
+import pg from 'pg';
+
+import { expect, test } from './support/overflow';
+
+// #70 The screens again with rows on them: long titles, long unbroken words and long company names are what push a
+// phone layout past the screen width, and an empty database never shows them. The rows use the source id `e2e-phone`
+// and are removed afterwards.
+
+const SOURCE = 'e2e-phone';
+const longTitle =
+  'A very long headline about distributed systems, consensus protocols and why the number of replicas matters more than anyone expected';
+const longWord = 'https://example.com/' + 'verylongunbrokenpathsegment'.repeat(6);
+
+const database = process.env.E2E_DATABASE_URL ?? process.env.TEST_DATABASE_URL;
+const pool = new pg.Pool({ connectionString: database });
+
+test.beforeAll(async () => {
+  await pool.query(
+    "INSERT INTO sources (id, name) VALUES ($1, 'Phone check source with a long name') ON CONFLICT (id) DO NOTHING",
+    [SOURCE],
+  );
+  const story = await pool.query<{ id: string }>(
+    'INSERT INTO stories (title, url, hot_score, source_count, published_at) VALUES ($1, $2, 90, 3, now()) RETURNING id',
+    [`${longTitle} ${longWord}`, longWord],
+  );
+  await pool.query(
+    `INSERT INTO articles (source_id, url, url_key, title, story_id, published_at, score, comments)
+     VALUES ($1, $2, $3, $4, $5, now(), 120, 45)`,
+    [SOURCE, longWord, 'e2e-phone/' + longWord, longTitle, story.rows[0].id],
+  );
+  await pool.query(
+    `INSERT INTO job_postings (source_id, external_id, url, title, company, location, experience, posted_at)
+     VALUES ($1, 'phone-1', $2, $3, $4, 'Seoul Gangnam-gu Teheran-ro very long address line', '3 to 5 years', now())`,
+    [
+      SOURCE,
+      longWord,
+      longTitle,
+      'A company with an extraordinarily long registered name Co., Ltd.',
+    ],
+  );
+  await pool.query(
+    `INSERT INTO security_advisories (source_id, advisory_id, cve_id, title, severity, cvss, url, published_at, packages)
+     VALUES ($1, 'phone-1', 'CVE-2026-0001', $2, 'critical', 9.8, $3, now(), '["a-package-with-a-very-long-name-for-the-phone@1.2.3"]'::jsonb)`,
+    [SOURCE, longTitle, longWord],
+  );
+});
+
+test.afterAll(async () => {
+  await pool.query('DELETE FROM articles WHERE source_id = $1', [SOURCE]);
+  await pool.query('DELETE FROM stories WHERE title LIKE $1', [`${longTitle}%`]);
+  await pool.query('DELETE FROM job_postings WHERE source_id = $1', [SOURCE]);
+  await pool.query('DELETE FROM security_advisories WHERE source_id = $1', [SOURCE]);
+  await pool.query('DELETE FROM sources WHERE id = $1', [SOURCE]);
+  await pool.end();
+});
+
+const screens = [
+  { path: '/', heading: 'Feed' },
+  { path: '/briefing', heading: 'Briefing' },
+  { path: '/jobs', heading: 'Jobs' },
+  { path: '/security', heading: 'Security' },
+];
+
+for (const { path, heading } of screens) {
+  test(`the ${heading} screen with long rows fits the screen`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const width = page.viewportSize()?.width ?? 0;
+    const outside = await page
+      .locator('button:visible, a[href]:not([href^="#"]):visible, input:visible, select:visible')
+      .evaluateAll(
+        (elements, limit) =>
+          elements
+            .map((element) => ({
+              name: (element.getAttribute('aria-label') ?? element.textContent ?? '')
+                .trim()
+                .slice(0, 50),
+              left: Math.round(element.getBoundingClientRect().left),
+              right: Math.round(element.getBoundingClientRect().right),
+            }))
+            .filter((control) => control.left < 0 || control.right > limit),
+        width,
+      );
+    expect(outside, 'controls that stick out of the screen').toEqual([]);
+  });
+}
