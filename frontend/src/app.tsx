@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BriefcaseIcon, HomeIcon, NewspaperIcon, ShieldAlertIcon } from 'lucide-react';
+import { BriefcaseIcon, NewspaperIcon } from 'lucide-react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 
 import { AppShell, type NavItem } from './components/layout/app-shell';
 import { Toaster } from './components/ui/sonner';
+import { HomeIcon, LockedIcon } from './lib/icons';
 import { BriefingPage } from './pages/briefing/briefing-page';
 import { FeedPage } from './pages/feed/feed-page';
 import { JobsPage } from './pages/jobs/jobs-page';
@@ -19,7 +20,7 @@ const nav: NavItem[] = [
   { to: pages.feed, label: 'Feed', icon: HomeIcon },
   { to: pages.briefing, label: 'Briefing', icon: NewspaperIcon },
   { to: pages.jobs, label: 'Jobs', icon: BriefcaseIcon },
-  { to: pages.security, label: 'Security', icon: ShieldAlertIcon },
+  { to: pages.security, label: 'Security', icon: LockedIcon },
 ];
 
 const queryClient = new QueryClient();

@@ -1,8 +1,9 @@
-import { BellIcon, BellOffIcon, SendIcon } from 'lucide-react';
+import { BellIcon, BellOffIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Button } from '../../components/ui/button';
 import { toast } from '../../components/ui/sonner';
+import { SendIcon } from '../../lib/icons';
 import {
   disablePush,
   enablePush,
