@@ -13,6 +13,17 @@ export class LimitReached extends Error {
   }
 }
 
+/** The call reached shared-ai, which spent tokens, but the answer was unusable: the caller still counts the tokens. */
+export class SummaryFailed extends Error {
+  constructor(
+    message: string,
+    readonly tokens: number,
+  ) {
+    super(message);
+    this.name = 'SummaryFailed';
+  }
+}
+
 export type SharedAi = {
   summarize(input: {
     title: string;
@@ -95,14 +106,21 @@ export function createSharedAi(options: {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`shared-ai answered ${response.status}`);
-      const answer = readEvents(await response.text());
+      const body = await response.text();
+      let answer: string;
+      try {
+        answer = readEvents(body);
+      } catch (error) {
+        if (error instanceof LimitReached) throw error;
+        throw new SummaryFailed(
+          error instanceof Error ? error.message : String(error),
+          estimateTokens(prompt) + estimateTokens(body),
+        );
+      }
+      const tokens = estimateTokens(prompt) + estimateTokens(answer);
       const parsed = parseSummary(answer);
-      if (!parsed) throw new Error('shared-ai answered with an unusable summary');
-      return {
-        ...parsed,
-        model: MODEL_LABEL,
-        tokens: estimateTokens(prompt) + estimateTokens(answer),
-      };
+      if (!parsed) throw new SummaryFailed('shared-ai answered with an unusable summary', tokens);
+      return { ...parsed, model: MODEL_LABEL, tokens };
     },
   };
 }

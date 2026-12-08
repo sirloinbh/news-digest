@@ -12,6 +12,7 @@ import {
   parseSummary,
   readEvents,
   type SharedAi,
+  SummaryFailed,
 } from '../src/ai/shared-ai.js';
 import { summarizeTop } from '../src/ai/summaries.js';
 
@@ -102,7 +103,12 @@ async function ownDatabase(t: TestContext) {
     }
     await admin.end();
   });
-  for (const file of ['003_articles.sql', '004_stories.sql', '011_summaries.sql']) {
+  for (const file of [
+    '003_articles.sql',
+    '004_stories.sql',
+    '011_summaries.sql',
+    '021_summary_failures.sql',
+  ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
     );
@@ -171,4 +177,46 @@ test('a run stops when the daily budget is spent, and a failing story does not s
     (await summarizeTop(pool, limited, { dailyTokens: 1_000_000, log: quiet })).stopped,
     'limit',
   );
+});
+
+test('an unusable answer carries the tokens it spent', async () => {
+  const ai = createSharedAi({
+    baseUrl: 'http://ai.test',
+    token: 't',
+    fetchImpl: (async () =>
+      new Response(sse({ type: 'text', delta: 'not json at all' }), {
+        status: 200,
+      })) as typeof fetch,
+  });
+  await assert.rejects(
+    ai.summarize({ title: 't', url: 'https://a.example', sources: [] }),
+    (error: unknown) => error instanceof SummaryFailed && error.tokens > 0,
+  );
+});
+
+test('failed calls count against the budget and a story is tried at most twice a day', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const calls: string[] = [];
+  const bad: SharedAi = {
+    summarize(input) {
+      calls.push(input.title);
+      return Promise.reject(new SummaryFailed('unusable', 100));
+    },
+  };
+  const options = { dailyTokens: 1_000_000, log: quiet };
+  await summarizeTop(pool, bad, options);
+  assert.equal(calls.length, 4);
+  await summarizeTop(pool, bad, options);
+  assert.equal(calls.length, 8);
+  // Third run: every story has failed twice today, so shared-ai is not called.
+  await summarizeTop(pool, bad, options);
+  assert.equal(calls.length, 8);
+  const wasted = await pool.query<{ tokens: number }>(
+    'SELECT sum(tokens)::int AS tokens FROM summary_failures',
+  );
+  assert.equal(wasted.rows[0].tokens, 800);
+  // The wasted tokens use up the budget: 800 spent + 1500 reserve does not fit in 2000.
+  const result = await summarizeTop(pool, fakeAi(1), { dailyTokens: 2000, log: quiet });
+  assert.equal(result.made, 0);
 });
