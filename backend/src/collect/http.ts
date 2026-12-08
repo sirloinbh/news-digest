@@ -10,7 +10,7 @@ const USER_AGENT = 'news-digest/0.1 (personal news reader; +https://news-digest.
  * body; any other non-2xx status throws an HttpError, which the job runner treats as retryable for 5xx and 429 and
  * as final for other 4xx (queue.ts).
  */
-export function createHttp(fetchImpl: typeof fetch = fetch): Http {
+export function createHttp(fetchImpl: typeof fetch = fetch, maxBytes = MAX_BYTES): Http {
   return {
     async get(url, conditional?: Conditional, extra?: Record<string, string>) {
       const headers: Record<string, string> = { 'user-agent': USER_AGENT, accept: '*/*', ...extra };
@@ -26,11 +26,23 @@ export function createHttp(fetchImpl: typeof fetch = fetch): Http {
       if (!response.ok)
         throw new HttpError(response.status, `${new URL(url).host} answered ${response.status}`);
       const declared = Number(response.headers.get('content-length') ?? 0);
-      if (declared > MAX_BYTES)
-        throw new Error(`${new URL(url).host} sent more than ${MAX_BYTES} bytes`);
-      const body = await response.text();
-      if (body.length > MAX_BYTES)
-        throw new Error(`${new URL(url).host} sent more than ${MAX_BYTES} characters`);
+      const tooBig = () => new Error(`${new URL(url).host} sent more than ${maxBytes} bytes`);
+      if (declared > maxBytes) throw tooBig();
+      // Read in chunks and stop at the limit: a body without content-length is never held whole in memory.
+      const decoder = new TextDecoder();
+      let body = '';
+      let received = 0;
+      if (response.body) {
+        for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+          received += chunk.byteLength;
+          if (received > maxBytes) {
+            await response.body.cancel().catch(() => undefined);
+            throw tooBig();
+          }
+          body += decoder.decode(chunk, { stream: true });
+        }
+        body += decoder.decode();
+      }
       return { ...meta, body };
     },
   };
