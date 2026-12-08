@@ -199,6 +199,36 @@ test('the real http client throws an HttpError for other non-2xx answers', async
   );
 });
 
+test('the real http client refuses a body over the limit, declared or streamed', async () => {
+  const declared = createHttp(
+    (async () =>
+      new Response('x', { status: 200, headers: { 'content-length': '100' } })) as typeof fetch,
+    10,
+  );
+  await assert.rejects(declared.get('https://example.com/feed'), /more than 10 bytes/);
+
+  let pulled = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled++;
+      if (pulled > 1000) controller.close();
+      else controller.enqueue(new TextEncoder().encode('0123456789'));
+    },
+  });
+  const chunked = createHttp(
+    (async () => new Response(stream, { status: 200 })) as typeof fetch,
+    25,
+  );
+  await assert.rejects(chunked.get('https://example.com/feed'), /more than 25 bytes/);
+  assert.ok(pulled < 10, `read ${pulled} chunks of an endless body`);
+
+  const fits = createHttp(
+    (async () => new Response('한글 ok', { status: 200 })) as typeof fetch,
+    20,
+  );
+  assert.equal((await fits.get('https://example.com/feed')).body, '한글 ok');
+});
+
 // A recording stand-in for the database, to test the job without PostgreSQL.
 function recordingDb() {
   const queries: string[] = [];
