@@ -2,12 +2,14 @@ import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
 import { urlKey } from '../collect/url.js';
 import type { Db } from '../routes/shared.js';
 import type { JobLog, JobQueue } from '../standard/jobs.js';
-import { LimitReached, type SharedAi } from './shared-ai.js';
+import { LimitReached, type SharedAi, SummaryFailed } from './shared-ai.js';
 
 /** Only the hottest stories get a summary (AGENTS.project.md "Budgets"). */
 const TOP_COUNT = 20;
 /** A run summarizes at most this many stories, so one run stays short and a failing service is not hammered. */
 const PER_RUN = 8;
+/** A story whose calls failed this many times in one Seoul day is left alone until tomorrow. */
+const MAX_FAILURES_PER_DAY = 2;
 /** Worst case for one call, checked against the budget before it is made. */
 const CALL_RESERVE = 1500;
 
@@ -27,7 +29,11 @@ export async function summarizeTop(
     `SELECT COALESCE(SUM(tokens), 0)::int AS used FROM story_summaries
       WHERE summarized_on = (now() AT TIME ZONE 'Asia/Seoul')::date`,
   );
-  let spent = Number(used.rows[0]?.used ?? 0);
+  const wasted = await db.query<{ used: number }>(
+    `SELECT COALESCE(SUM(tokens), 0)::int AS used FROM summary_failures
+      WHERE failed_on = (now() AT TIME ZONE 'Asia/Seoul')::date`,
+  );
+  let spent = Number(used.rows[0]?.used ?? 0) + Number(wasted.rows[0]?.used ?? 0);
   const top = await db.query<Candidate>(
     `SELECT s.id, s.url,
             (SELECT string_agg(DISTINCT src.name, ', ') FROM articles a JOIN sources src ON src.id = a.source_id
@@ -35,9 +41,12 @@ export async function summarizeTop(
        FROM (SELECT id, url, hot_score, published_at FROM stories ORDER BY hot_score DESC, published_at DESC NULLS LAST, id LIMIT $1) s
       WHERE NOT EXISTS (SELECT 1 FROM story_summaries m WHERE m.story_id = s.id)
         AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id = ANY($3::text[]))
+        AND NOT EXISTS (SELECT 1 FROM summary_failures x
+                         WHERE x.story_id = s.id AND x.attempts >= $4
+                           AND x.failed_on = (now() AT TIME ZONE 'Asia/Seoul')::date)
       ORDER BY s.hot_score DESC, s.published_at DESC NULLS LAST, s.id
       LIMIT $2`,
-    [TOP_COUNT, PER_RUN, [...AI_BLOCKED_SOURCES]],
+    [TOP_COUNT, PER_RUN, [...AI_BLOCKED_SOURCES], MAX_FAILURES_PER_DAY],
   );
   let made = 0;
   for (const story of top.rows) {
@@ -72,7 +81,15 @@ export async function summarizeTop(
         options.log({ level: 'error', event: 'summaries_limit_reached' });
         return { made, stopped: 'limit' };
       }
-      // One story failing must not stop the rest: log it and go on.
+      // One story failing must not stop the rest: remember it (its tokens count against the budget) and go on.
+      const tokens = error instanceof SummaryFailed ? error.tokens : 0;
+      spent += tokens;
+      await db.query(
+        `INSERT INTO summary_failures (story_id, attempts, tokens) VALUES ($1, 1, $2)
+         ON CONFLICT (story_id, failed_on)
+         DO UPDATE SET attempts = summary_failures.attempts + 1, tokens = summary_failures.tokens + $2`,
+        [story.id, tokens],
+      );
       options.log({
         level: 'error',
         event: 'summary_failed',
