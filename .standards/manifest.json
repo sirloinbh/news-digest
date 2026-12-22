@@ -1,5 +1,5 @@
 {
-  "centralSha": "5c025fedb2b6f934540311f31f8a9fc1312f1423",
+  "centralSha": "1045131e47cb9f5e20c4115c113d2f18b06fc3ac",
   "profile": "app",
   "project": "news-digest",
   "files": {
@@ -561,7 +561,7 @@
     },
     "frontend/nginx.conf": {
       "mode": "full",
-      "sha256": "dc42b9fec3753ad2100584cabd95005b9993dcf8a479bb934082deb84d8bec10",
+      "sha256": "574fbf622783e98820b711ec10e40ce1eea3fb40974b0d52b6a43e73fe7da793",
       "source": "templates/app/frontend/nginx.conf.tmpl"
     },
     "frontend/package.json": {
