@@ -16,6 +16,8 @@ const NAVER_SOURCE_ID = 'naver-news';
 /** Sources whose items must never reach shared-ai (summaries, tools). */
 export const AI_BLOCKED_SOURCES: readonly string[] = [NAVER_SOURCE_ID];
 
+/** NAVER API HUB (Naver Cloud Platform): the Naver Developers search API moved here (#103). */
+const NAVER_ENDPOINT = 'https://naverapihub.apigw.ntruss.com/search/v1/news';
 const NAVER_RETENTION_DAYS = 14;
 const NAVER_DISPLAY = 30;
 const MAX_TITLE = 300;
@@ -121,7 +123,7 @@ const httpUrl = (value: string | undefined): string | null => {
 };
 
 /**
- * The Naver News search API, one request per keyword, newest first. Only the title, the link to the original article
+ * The Naver News search API (NAVER API HUB), one request per keyword, newest first. Only the title, the link to the original article
  * and the date are kept (the description is dropped). The keys go in headers and never into an error or a log.
  */
 export function naverNews(keys: { clientId: string; clientSecret: string }): Adapter {
@@ -132,8 +134,8 @@ export function naverNews(keys: { clientId: string; clientSecret: string }): Ada
     retentionDays: NAVER_RETENTION_DAYS,
     async fetch(http) {
       const headers = {
-        'X-Naver-Client-Id': keys.clientId,
-        'X-Naver-Client-Secret': keys.clientSecret,
+        'X-NCP-APIGW-API-KEY-ID': keys.clientId,
+        'X-NCP-APIGW-API-KEY': keys.clientSecret,
       };
       const items = new Map<string, Item>();
       for (const keyword of MARKET_KEYWORDS) {
@@ -141,12 +143,9 @@ export function naverNews(keys: { clientId: string; clientSecret: string }): Ada
           query: keyword,
           display: String(NAVER_DISPLAY),
           sort: 'date',
+          format: 'json',
         });
-        const response = await http.get(
-          `https://openapi.naver.com/v1/search/news.json?${query}`,
-          undefined,
-          headers,
-        );
+        const response = await http.get(`${NAVER_ENDPOINT}?${query}`, undefined, headers);
         for (const raw of answer.parse(JSON.parse(response.body)).items) {
           const url = httpUrl(raw.originallink) ?? httpUrl(raw.link);
           const title = plainTitle(raw.title).slice(0, MAX_TITLE);
