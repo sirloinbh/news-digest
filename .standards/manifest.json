@@ -1,5 +1,5 @@
 {
-  "centralSha": "1045131e47cb9f5e20c4115c113d2f18b06fc3ac",
+  "centralSha": "4a522a7cbe7bcc77362a29c43e8fbacb9c188af3",
   "profile": "app",
   "project": "news-digest",
   "files": {
@@ -130,7 +130,7 @@
     },
     ".github/dependabot.yml": {
       "mode": "full",
-      "sha256": "2f0727942c37c1e62ac3900734354a479510ea7ef3ca16231aef9b2ab4701c9c",
+      "sha256": "1c5cd595477f7a4d3134fd03b66894f09db160772e75128f75a37a833dc06b2f",
       "source": "templates/app/.github/dependabot.yml"
     },
     ".github/ISSUE_TEMPLATE/task.md": {
@@ -147,6 +147,11 @@
       "mode": "full",
       "sha256": "3d0fc8c834be040d5a8c952a8e93c0cdd425c6337c709554bbe0c97b01aff23e",
       "source": "templates/app/.github/workflows/ci.yml.tmpl"
+    },
+    ".github/workflows/dependabot-auto-merge.yml": {
+      "mode": "full",
+      "sha256": "0d4b0a2f41c355798a0a26a8fadde48abbb5190a437dfe3a23b7f508fd760216",
+      "source": "templates/app/.github/workflows/dependabot-auto-merge.yml"
     },
     ".gitignore": {
       "mode": "section",
@@ -170,7 +175,7 @@
     },
     ".prettierignore": {
       "mode": "section",
-      "sha256": "66dcb4525d1413a62e5179b7aac883c0ff2586960c4a70eece2f0d2dd57a82f3",
+      "sha256": "31bd1624c300068711904e19bdc56b897af681443971ace611fd2d60696834ec",
       "source": "templates/app/.prettierignore.tmpl"
     },
     ".standards/blocked-packages.json": {
@@ -319,6 +324,11 @@
       "sha256": "14c9830c0d4fa071016c5e2ac134f331bad410f31e109e607a57ad8814e55a51",
       "source": "templates/app/backend/src/standard/db.ts"
     },
+    "backend/src/standard/files.ts": {
+      "mode": "full",
+      "sha256": "9ef73f5e36b7e01584961dc5db14522b24a94eb4117767c30485095640dd7ee8",
+      "source": "templates/app/backend/src/standard/files.ts"
+    },
     "backend/src/standard/health.ts": {
       "mode": "full",
       "sha256": "033b913bc09cad18d90dffc2e86055490075b2e41d71cc7de564ed87919c9544",
@@ -436,7 +446,7 @@
     },
     "deploy/autodeploy.sh": {
       "mode": "full",
-      "sha256": "d682132c0d90306ee20eb00e8f0d49093f3f87be25223b5d49d1ad8c2a6fe916",
+      "sha256": "d82c72e352169fc8fbb4044d7bd35de1c962ea1210db1d64207fd05384a92639",
       "source": "templates/deploy/deploy/autodeploy.sh.tmpl"
     },
     "deploy/autodeploy.timer": {
@@ -451,7 +461,7 @@
     },
     "deploy/backup.sh": {
       "mode": "full",
-      "sha256": "bd4f36f7ee0f1bda31f73c655e7b0de9e366f16dfe9bb9276c88f0b620fc5d78",
+      "sha256": "b203c86645e8c6bab11a288ee28eb7bf6fde3318ab322e15786142a3595afab2",
       "source": "templates/deploy/deploy/backup.sh.tmpl"
     },
     "deploy/backup.timer": {
@@ -491,7 +501,7 @@
     },
     "deploy/remote-deploy.sh": {
       "mode": "full",
-      "sha256": "14a62b391666aaffbab24e19ba05113165a6f896da26b5664bc6cf6a53ac9c04",
+      "sha256": "7b7b8eb75664f32e0eb286a381ee2af848a043a1231daf6ebe725c2c5f8bdc14",
       "source": "templates/deploy/deploy/remote-deploy.sh.tmpl"
     },
     "deploy/report.service": {
@@ -521,7 +531,7 @@
     },
     "deploy/ssm-get.sh": {
       "mode": "full",
-      "sha256": "85f36491d7afaf7a0bd1265829904386246ac29daf05bbf3ca2982aba05a6a92",
+      "sha256": "d3532b5ddf08ea03f87928f4411846e1802dd6a6329cd3e95c7d6a06f9b138ce",
       "source": "templates/deploy/deploy/ssm-get.sh.tmpl"
     },
     "e2e/support/jev.ts": {
@@ -561,7 +571,7 @@
     },
     "frontend/nginx.conf": {
       "mode": "full",
-      "sha256": "574fbf622783e98820b711ec10e40ce1eea3fb40974b0d52b6a43e73fe7da793",
+      "sha256": "3fe370a2d4a38395c8e41412856c7bed6a8fc757ad92078da4ccc82e12de643e",
       "source": "templates/app/frontend/nginx.conf.tmpl"
     },
     "frontend/package.json": {
@@ -2463,7 +2473,7 @@
         "devDependencies.typescript-eslint": "8.73.0",
         "devDependencies.@playwright/test": "1.63.0",
         "devDependencies.@axe-core/playwright": "4.13.0",
-        "devDependencies.@lhci/cli": "0.16.1",
+        "devDependencies.@lhci/cli": "0.18.0",
         "devDependencies.concurrently": "9.2.5"
       },
       "source": "templates/index.json"
