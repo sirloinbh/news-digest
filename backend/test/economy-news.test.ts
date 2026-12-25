@@ -100,10 +100,16 @@ test('Naver: one request per keyword with the keys in headers, original links, d
   assert.equal(adapter.retentionDays, 14);
   const result = await adapter.fetch(http, none);
   assert.equal(calls.length, MARKET_KEYWORDS.length);
-  assert.ok(calls.every((c) => c.headers?.['X-Naver-Client-Id'] === 'ID'));
-  assert.ok(calls.every((c) => c.headers?.['X-Naver-Client-Secret'] === 'SECRET'));
-  assert.ok(calls.every((c) => c.url.startsWith('https://openapi.naver.com/v1/search/news.json?')));
+  assert.ok(calls.every((c) => c.headers?.['X-NCP-APIGW-API-KEY-ID'] === 'ID'));
+  assert.ok(calls.every((c) => c.headers?.['X-NCP-APIGW-API-KEY'] === 'SECRET'));
+  assert.ok(
+    calls.every((c) => c.url.startsWith('https://naverapihub.apigw.ntruss.com/search/v1/news?')),
+  );
   assert.ok(calls.every((c) => !c.url.includes('SECRET')));
+  assert.ok(calls.every((c) => new URL(c.url).searchParams.get('format') === 'json'));
+  assert.ok(
+    calls.every((c) => !c.headers?.['X-Naver-Client-Id'] && !c.headers?.['X-Naver-Client-Secret']),
+  );
   assert.equal(result.notModified, false);
   if (result.notModified) return;
   // The same two items come back for every keyword and are kept once.
