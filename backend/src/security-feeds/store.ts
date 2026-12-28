@@ -38,6 +38,21 @@ export async function saveAdvisories(
   return result.rows.filter((row) => row.inserted).length;
 }
 
+/** Adds the CVE ids of the known-exploited list; a known one stays. */
+export async function saveExploitedCves(db: Db, cveIds: string[]): Promise<void> {
+  if (cveIds.length === 0) return;
+  await db.query(
+    `INSERT INTO known_exploited_cves (cve_id) SELECT unnest($1::text[])
+     ON CONFLICT (cve_id) DO NOTHING`,
+    [cveIds],
+  );
+}
+
+export async function hasExploitedCves(db: Db): Promise<boolean> {
+  const result = await db.query('SELECT 1 FROM known_exploited_cves LIMIT 1');
+  return result.rows.length > 0;
+}
+
 export type AdvisoryRow = {
   id: number;
   source: string;
@@ -76,9 +91,8 @@ export async function listAdvisories(db: Db, severity: Severity | null): Promise
   }>(
     `SELECT a.id, s.name AS source, a.advisory_id, a.cve_id, a.title, a.severity, a.cvss, a.url, a.published_at,
             a.packages,
-            (a.source_id = 'cisa-kev-advisories' OR (a.cve_id IS NOT NULL AND EXISTS (
-               SELECT 1 FROM security_advisories k
-                WHERE k.source_id = 'cisa-kev-advisories' AND k.cve_id = a.cve_id))) AS exploited,
+            (a.source_id = 'cisa-kev-advisories'
+              OR EXISTS (SELECT 1 FROM known_exploited_cves k WHERE k.cve_id = a.cve_id)) AS exploited,
             ARRAY(SELECT DISTINCT f.repo FROM dependency_findings f
                     LEFT JOIN osv_vulns v ON v.osv_id = f.osv_id
                    WHERE f.resolved_at IS NULL

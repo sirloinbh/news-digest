@@ -105,16 +105,14 @@ export async function listCritical(db: Db, onlyNew = true): Promise<CriticalAler
     fixed: string | null;
   }>(
     `SELECT f.id, f.repo, f.package, f.version, f.osv_id, v.cve_id, v.summary,
-            EXISTS (SELECT 1 FROM security_advisories k
-                     WHERE k.source_id = 'cisa-kev-advisories' AND v.cve_id IS NOT NULL AND k.cve_id = v.cve_id) AS exploited,
+            EXISTS (SELECT 1 FROM known_exploited_cves k WHERE k.cve_id = v.cve_id) AS exploited,
             (SELECT min(p ->> 'fixed') FROM security_advisories a, jsonb_array_elements(a.packages) p
               WHERE (a.advisory_id = f.osv_id OR (v.cve_id IS NOT NULL AND a.cve_id = v.cve_id))
                 AND p ->> 'name' = f.package AND p ->> 'fixed' IS NOT NULL) AS fixed
        FROM dependency_findings f JOIN osv_vulns v ON v.osv_id = f.osv_id
       WHERE f.resolved_at IS NULL AND ($1 = false OR f.notified_at IS NULL)
         AND (v.severity = 'critical'
-             OR EXISTS (SELECT 1 FROM security_advisories k
-                         WHERE k.source_id = 'cisa-kev-advisories' AND v.cve_id IS NOT NULL AND k.cve_id = v.cve_id))
+             OR EXISTS (SELECT 1 FROM known_exploited_cves k WHERE k.cve_id = v.cve_id))
       ORDER BY f.id`,
     [onlyNew],
   );
