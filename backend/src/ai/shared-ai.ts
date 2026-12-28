@@ -102,6 +102,8 @@ export function createSharedAi(options: {
         body: JSON.stringify({
           messages: [{ role: 'user', content: prompt }],
           context: { app: 'news-digest', page: '/' },
+          // Summaries are made by a scheduled job, not for a signed-in user.
+          actingUser: 'system',
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
