@@ -12,7 +12,7 @@ import {
   type PushDb,
   type PushMessage,
   type SendPush,
-  sendToAll,
+  sendToUser,
   type VapidConfig,
   vapidFromEnv,
 } from './standard/web-push.js';
@@ -80,23 +80,36 @@ export function criticalMessage(alerts: CriticalAlert[]): PushMessage {
 /** Sends one message for the batch; returns the batch when a device got it, else nothing was delivered. */
 async function deliver<T>(
   db: PushDb,
+  ownerUserId: string,
   send: SendPush,
   items: T[],
   message: PushMessage,
   log?: Log,
 ): Promise<T[]> {
   if (items.length === 0) return [];
-  const result = await sendToAll(db, send, message, { log });
+  const result = await sendToUser(db, ownerUserId, send, message, { log });
   return result.sent > 0 ? items : [];
 }
 
-export function highMatchNotifier(db: PushDb, send: SendPush, log?: Log): NotifyHighMatches {
+export function highMatchNotifier(
+  db: PushDb,
+  ownerUserId: string,
+  send: SendPush,
+  log?: Log,
+): NotifyHighMatches {
   return async (matches) =>
-    (await deliver(db, send, matches, highMatchMessage(matches), log)).map((m) => m.id);
+    (await deliver(db, ownerUserId, send, matches, highMatchMessage(matches), log)).map(
+      (m) => m.id,
+    );
 }
 
-export function criticalNotifier(db: PushDb, send: SendPush, log?: Log): NotifyCritical {
-  return (alerts) => deliver(db, send, alerts, criticalMessage(alerts), log);
+export function criticalNotifier(
+  db: PushDb,
+  ownerUserId: string,
+  send: SendPush,
+  log?: Log,
+): NotifyCritical {
+  return (alerts) => deliver(db, ownerUserId, send, alerts, criticalMessage(alerts), log);
 }
 
 const TOPIC_LABEL = { dev: 'Dev', security: 'Security', economy: 'Economy' } as const;
@@ -118,10 +131,15 @@ export function briefingMessage(briefing: Briefing): PushMessage | null {
  * Delivers the briefing push; true when a device received it. A briefing with no story has nothing to say, so it counts
  * as delivered and is not retried all morning.
  */
-export function briefingNotifier(db: PushDb, send: SendPush, log?: Log): NotifyBriefing {
+export function briefingNotifier(
+  db: PushDb,
+  ownerUserId: string,
+  send: SendPush,
+  log?: Log,
+): NotifyBriefing {
   return async (briefing) => {
     const message = briefingMessage(briefing);
     if (!message) return true;
-    return (await sendToAll(db, send, message, { log })).sent > 0;
+    return (await sendToUser(db, ownerUserId, send, message, { log })).sent > 0;
   };
 }
