@@ -2,6 +2,7 @@ import { LineChart } from '../../components/chart/chart';
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
 import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { AlertBanner } from '../../components/ui/alert-banner';
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
 import { StatCard } from '../../components/ui/stat-card';
@@ -41,6 +42,7 @@ export type AlertsDashboard = {
     }[];
   }[];
   trend: { day: string; total: number }[];
+  unreadable: { repo: string; kinds: (keyof typeof KIND_LABEL)[] }[];
 };
 
 const PATH = '/api/security/alerts';
@@ -48,7 +50,8 @@ const short = (repo: string) => repo.slice(repo.indexOf('/') + 1);
 const age = (days: number) => (days < 1 ? 'today' : days === 1 ? '1 day old' : `${days} days old`);
 
 // The open alerts of every repo in one place: counts by severity, the trend, and each repo's alerts with a link to the
-// alert and to its fix pull request. Secret scanning shows only the secret type, never a value.
+// alert and to its fix pull request. Secret scanning shows only the secret type, never a value. Lists the token could
+// not read are named, so missing alerts are never shown as none.
 export function AlertsPanel() {
   const dashboard = useApiQuery<AlertsDashboard>(apiKey(PATH), PATH);
   if (dashboard.isPending) return <LoadingRegion label="Loading security alerts" />;
@@ -56,16 +59,29 @@ export function AlertsPanel() {
     return (
       <LoadFailed message={dashboard.error.message} onRetry={() => void dashboard.refetch()} />
     );
-  const { totals, repos, trend } = dashboard.data;
+  const { totals, repos, trend, unreadable } = dashboard.data;
+  const notRead = unreadable.length > 0 && (
+    <AlertBanner>
+      Some alerts could not be read, so they are not counted. Check the GitHub token permissions.
+      {unreadable.map(({ repo, kinds }) => (
+        <span key={repo} className="block">
+          {short(repo)}: {kinds.map((kind) => KIND_LABEL[kind]).join(', ')}
+        </span>
+      ))}
+    </AlertBanner>
+  );
   if (repos.length === 0)
     return (
+      notRead || (
       <EmptyState
         title="No open security alerts"
         description="Alerts are read once a day, once the GitHub read token is set."
       />
+      )
     );
   return (
     <div className="flex flex-col gap-4">
+      {notRead}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {SEVERITIES.map((severity) => (
           <StatCard

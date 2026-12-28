@@ -65,12 +65,22 @@ const FIXTURE: Record<string, unknown> = {
   ],
 };
 
-function fixtureFetch(overrides: Record<string, number> = {}) {
+const DENIED = 'Resource not accessible by personal access token';
+
+function fixtureFetch(
+  overrides: Record<string, number> = {},
+  messages: Record<string, string> = {},
+  headers: Record<string, string> = {},
+) {
   const seen: { url: string; authorization: string | null }[] = [];
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     seen.push({ url, authorization: new Headers(init?.headers).get('authorization') });
     const key = Object.keys(FIXTURE).find((k) => url.includes(`/${k}`)) ?? '';
-    if (overrides[key]) return new Response('no', { status: overrides[key] });
+    if (overrides[key])
+      return new Response(JSON.stringify({ message: messages[key] ?? DENIED }), {
+        status: overrides[key],
+        headers,
+      });
     return new Response(JSON.stringify(FIXTURE[key]), { status: 200 });
   }) as typeof fetch;
   return { seen, fetchImpl };
@@ -94,17 +104,67 @@ test('the alert reader reads the four lists, keeps no secret value, and skips PR
   assert.ok(seen.some((s) => s.url.includes('labels=type%2Fsecurity')));
 });
 
-test('a feature that is off (404 or 403) is left out of what was read, and other errors throw', async () => {
-  const off = fixtureFetch({ 'secret-scanning/alerts': 404, 'code-scanning/alerts': 403 });
-  const { read } = await createAlertReader({ token: 't', fetchImpl: off.fetchImpl }).readAlerts(
+test('a feature that is off counts as no alerts, and other errors throw', async () => {
+  const off = fixtureFetch(
+    { 'secret-scanning/alerts': 404, 'code-scanning/alerts': 403, 'dependabot/alerts': 403 },
+    {
+      'code-scanning/alerts': 'Code scanning is not enabled for this repository.',
+      'dependabot/alerts': 'Dependabot alerts are disabled for this repository.',
+    },
+  );
+  const answer = await createAlertReader({ token: 't', fetchImpl: off.fetchImpl }).readAlerts(
     'o/r',
   );
-  assert.deepEqual(read, ['dependabot', 'issue']);
+  assert.deepEqual(answer.read, ['issue']);
+  assert.deepEqual(answer.unreadable, []);
   const broken = fixtureFetch({ 'dependabot/alerts': 500 });
   await assert.rejects(
     createAlertReader({ token: 't', fetchImpl: broken.fetchImpl }).readAlerts('o/r'),
     (e) => e instanceof HttpError && e.status === 500,
   );
+});
+
+test('a permission 403, or a 404 on the issue list, is unreadable and not an empty list', async () => {
+  const denied = fixtureFetch({ 'dependabot/alerts': 403, issues: 404 });
+  const answer = await createAlertReader({ token: 't', fetchImpl: denied.fetchImpl }).readAlerts(
+    'o/r',
+  );
+  assert.deepEqual(answer.read, ['code-scanning', 'secret-scanning']);
+  assert.deepEqual(answer.unreadable, ['dependabot', 'issue']);
+});
+
+test('a rate limit throws a retryable error', async () => {
+  const limits = [
+    fixtureFetch({ 'dependabot/alerts': 429 }),
+    fixtureFetch({ 'dependabot/alerts': 403 }, {}, { 'x-ratelimit-remaining': '0' }),
+    fixtureFetch({ 'dependabot/alerts': 403 }, {}, { 'retry-after': '60' }),
+    fixtureFetch(
+      { 'dependabot/alerts': 403 },
+      { 'dependabot/alerts': 'You have exceeded a secondary rate limit.' },
+    ),
+  ];
+  for (const { fetchImpl } of limits)
+    await assert.rejects(
+      createAlertReader({ token: 't', fetchImpl }).readAlerts('o/r'),
+      (e) => e instanceof HttpError && e.status === 429,
+    );
+});
+
+// A database that only records, for the job rules.
+const fakeDb = () => ({ query: async () => ({ rows: [], rowCount: 0 }) }) as never;
+
+test('a kind that no repo can be read for fails the job; one repo that reads it does not', async () => {
+  const reader = (denied: string[]): AlertReader => ({
+    readAlerts: async (repo) =>
+      denied.includes(repo)
+        ? { alerts: [], read: ['issue'], unreadable: ['dependabot'] }
+        : { alerts: [], read: ['issue', 'dependabot'], unreadable: [] },
+  });
+  await assert.rejects(
+    alertQueue(fakeDb(), reader(['o/a', 'o/b']), ['o/a', 'o/b'], quiet).handler({}, job),
+    (e) => e instanceof NonRetryable && /cannot read: dependabot/.test(e.message),
+  );
+  await alertQueue(fakeDb(), reader(['o/a']), ['o/a', 'o/b'], quiet).handler({}, job);
 });
 
 test('without the GitHub token the alert collector does nothing', async () => {
@@ -153,7 +213,12 @@ async function ownDatabase(t: TestContext) {
     }
     await admin.end();
   });
-  for (const file of ['003_articles.sql', '008_security_advisories.sql', '010_repo_alerts.sql']) {
+  for (const file of [
+    '003_articles.sql',
+    '008_security_advisories.sql',
+    '010_repo_alerts.sql',
+    '022_alert_unreadable.sql',
+  ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
     );
@@ -202,6 +267,30 @@ test('the dashboard shows open alerts by repo and severity, resolves fixed ones,
   assert.equal(dash.trend[0].total, 3);
 });
 
+test('unread lists are stored per repo, keep their alerts and clear once they can be read', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const run = (fetchImpl: typeof fetch) =>
+    alertQueue(
+      pool,
+      createAlertReader({ token: 't', fetchImpl }),
+      ['sirloinbh/a'],
+      quiet,
+    ).handler({}, job);
+  await run(fixtureFetch().fetchImpl);
+  const before = (await readDashboard(pool)).totals;
+  await pool.query("UPDATE repo_alerts SET last_seen_at = now() - interval '1 day'");
+
+  await assert.rejects(run(fixtureFetch({ 'secret-scanning/alerts': 403 }).fetchImpl), NonRetryable);
+  let dash = await readDashboard(pool);
+  assert.deepEqual(dash.unreadable, [{ repo: 'sirloinbh/a', kinds: ['secret-scanning'] }]);
+  assert.equal(dash.totals.critical, before.critical);
+
+  await run(fixtureFetch().fetchImpl);
+  dash = await readDashboard(pool);
+  assert.deepEqual(dash.unreadable, []);
+});
+
 test('the alerts route answers the dashboard', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
@@ -215,5 +304,6 @@ test('the alerts route answers the dashboard', async (t) => {
     totals: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
     repos: [],
     trend: [],
+    unreadable: [],
   });
 });

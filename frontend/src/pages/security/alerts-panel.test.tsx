@@ -39,6 +39,7 @@ const dashboard: AlertsDashboard = {
     { day: '2026-01-01', total: 1 },
     { day: '2026-01-02', total: 2 },
   ],
+  unreadable: [],
 };
 
 function show(body: AlertsDashboard) {
@@ -75,6 +76,25 @@ test('shows severity totals, each repo alert with its location, age and fix link
 });
 
 test('says so when there are no open alerts', async () => {
-  show({ totals: zero, repos: [], trend: [] });
+  show({ totals: zero, repos: [], trend: [], unreadable: [] });
   expect(await screen.findByText('No open security alerts')).toBeInTheDocument();
+});
+
+test('names the lists it could not read instead of saying there are no alerts', async () => {
+  show({
+    totals: zero,
+    repos: [],
+    trend: [],
+    unreadable: [{ repo: 'sirloinbh/workout-memo', kinds: ['code-scanning', 'dependabot'] }],
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'workout-memo: Code scanning, Dependabot',
+  );
+  expect(screen.queryByText('No open security alerts')).not.toBeInTheDocument();
+});
+
+test('shows the unread lists above the alerts that were read', async () => {
+  show({ ...dashboard, unreadable: [{ repo: 'sirloinbh/a', kinds: ['secret-scanning'] }] });
+  expect(await screen.findByRole('alert')).toHaveTextContent('a: Secret scanning');
+  expect(screen.getByText('AWS Access Key')).toBeInTheDocument();
 });

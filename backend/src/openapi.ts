@@ -79,7 +79,7 @@ export const operations: Record<string, Operation> = {
   },
   'GET /api/security/alerts': {
     summary:
-      'Show the open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, and a 30-day trend',
+      'Show the open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, a 30-day trend, and the lists the token could not read',
     status: [200],
   },
   'GET /api/security/dependencies': {

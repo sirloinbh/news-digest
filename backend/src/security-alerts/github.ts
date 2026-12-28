@@ -5,7 +5,8 @@ import type { Severity } from '../security-feeds/types.js';
 import { HttpError } from '../standard/http.js';
 
 // Reads the open alerts of one repo through the GitHub API with the read-only token (card #23). Every list is
-// optional: a repo with an alert feature turned off answers 404 or 403 and counts as no alerts of that kind.
+// optional: a repo with an alert feature turned off counts as no alerts of that kind. A 403 that does not say the
+// feature is off means the token may not read that list, which is reported and never counted as no alerts.
 // The token goes only in the Authorization header. Secret scanning answers with the secret itself; only its type,
 // number and link are read and kept.
 
@@ -24,8 +25,13 @@ export type RepoAlert = {
 };
 
 export type AlertReader = {
-  /** The open alerts of each kind for a repo; a kind the repo cannot answer is left out of `read`. */
-  readAlerts(repo: string): Promise<{ alerts: RepoAlert[]; read: AlertKind[] }>;
+  /**
+   * The open alerts of each kind for a repo. A kind whose feature is off is left out of `read`; a kind the token may
+   * not read is left out of `read` and listed in `unreadable`. A rate limit throws.
+   */
+  readAlerts(
+    repo: string,
+  ): Promise<{ alerts: RepoAlert[]; read: AlertKind[]; unreadable: AlertKind[] }>;
 };
 
 const TIMEOUT_MS = 20_000;
@@ -87,12 +93,20 @@ const issues = z
 
 const clip = (value: string, length: number) => value.replace(/\s+/g, ' ').trim().slice(0, length);
 
+/** The wording of GitHub's 403 for a list whose feature is off, as opposed to a missing token permission. */
+const FEATURE_OFF = /\b(is|are) disabled\b|not enabled|must be enabled|not available for archived/i;
+
+const message = async (response: Response) => {
+  const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
+  return typeof body?.message === 'string' ? body.message : '';
+};
+
 export function createAlertReader(options: {
   token: string;
   fetchImpl?: typeof fetch;
 }): AlertReader {
   const fetchImpl = options.fetchImpl ?? fetch;
-  async function get(url: string): Promise<unknown | null> {
+  async function get(url: string): Promise<{ body: unknown } | 'off' | 'unreadable'> {
     const response = await fetchImpl(url, {
       headers: {
         authorization: `Bearer ${options.token}`,
@@ -102,15 +116,35 @@ export function createAlertReader(options: {
       },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (response.status === 404 || response.status === 403) return null;
+    if (response.status === 404) return 'off';
+    if (response.status === 403) {
+      const reason = await message(response);
+      // A rate limit can answer 403 too; as 429 the job retries it.
+      if (
+        response.headers.get('retry-after') !== null ||
+        response.headers.get('x-ratelimit-remaining') === '0' ||
+        /rate limit/i.test(reason)
+      )
+        throw new HttpError(429, 'GitHub rate limit reached');
+      return FEATURE_OFF.test(reason) ? 'off' : 'unreadable';
+    }
     if (!response.ok) throw new HttpError(response.status, `GitHub answered ${response.status}`);
-    return response.json();
+    return { body: await response.json() };
   }
   return {
     async readAlerts(repo) {
       const base = `https://api.github.com/repos/${repo}`;
       const alerts: RepoAlert[] = [];
       const read: AlertKind[] = [];
+      const unreadable: AlertKind[] = [];
+      const list = async (kind: AlertKind, path: string): Promise<unknown | null> => {
+        const answer = await get(`${base}/${path}`);
+        // Issues cannot be "off" with a 404 (turned off, they answer 410), so there it means no access.
+        if (answer === 'unreadable' || (answer === 'off' && kind === 'issue')) unreadable.push(kind);
+        if (typeof answer === 'string') return null;
+        read.push(kind);
+        return answer.body;
+      };
       const make = (
         kind: AlertKind,
         row: { number: number; html_url: string; created_at: string },
@@ -126,9 +160,8 @@ export function createAlertReader(options: {
           ...extra,
         });
 
-      const dep = await get(`${base}/dependabot/alerts?state=open&per_page=${PAGE}`);
+      const dep = await list('dependabot', `dependabot/alerts?state=open&per_page=${PAGE}`);
       if (dep !== null) {
-        read.push('dependabot');
         for (const a of dependabot.parse(dep))
           make('dependabot', a, {
             severity: normalizeSeverity(a.security_advisory.severity),
@@ -139,9 +172,8 @@ export function createAlertReader(options: {
             location: a.dependency.manifest_path ?? null,
           });
       }
-      const code = await get(`${base}/code-scanning/alerts?state=open&per_page=${PAGE}`);
+      const code = await list('code-scanning', `code-scanning/alerts?state=open&per_page=${PAGE}`);
       if (code !== null) {
-        read.push('code-scanning');
         for (const a of codeScanning.parse(code))
           make('code-scanning', a, {
             severity: normalizeSeverity(
@@ -151,9 +183,11 @@ export function createAlertReader(options: {
             location: a.most_recent_instance?.location?.path ?? null,
           });
       }
-      const secret = await get(`${base}/secret-scanning/alerts?state=open&per_page=${PAGE}`);
+      const secret = await list(
+        'secret-scanning',
+        `secret-scanning/alerts?state=open&per_page=${PAGE}`,
+      );
       if (secret !== null) {
-        read.push('secret-scanning');
         // A leaked secret is always treated as critical. Only the type name is kept, never the secret.
         for (const a of secretScanning.parse(secret))
           make('secret-scanning', a, {
@@ -162,15 +196,15 @@ export function createAlertReader(options: {
             location: null,
           });
       }
-      const issueList = await get(
-        `${base}/issues?state=open&labels=${encodeURIComponent('type/security')}&per_page=${PAGE}`,
+      const issueList = await list(
+        'issue',
+        `issues?state=open&labels=${encodeURIComponent('type/security')}&per_page=${PAGE}`,
       );
       if (issueList !== null) {
-        read.push('issue');
         for (const a of issues.parse(issueList).filter((i) => !i.pull_request))
           make('issue', a, { severity: 'unknown', title: clip(a.title, 300), location: null });
       }
-      return { alerts, read };
+      return { alerts, read, unreadable };
     },
   };
 }

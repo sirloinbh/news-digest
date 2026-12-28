@@ -57,7 +57,7 @@ export const tools = [
   defineTool({
     name: 'list_security_alerts',
     description:
-      'The open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo and a 30-day trend.',
+      'The open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, a 30-day trend, and the lists that could not be read (their alerts are unknown).',
     input: z.object({}),
     access: 'read',
     action: 'read',
