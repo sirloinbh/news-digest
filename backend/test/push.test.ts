@@ -39,17 +39,15 @@ const alert = (over: Partial<CriticalAlert> = {}): CriticalAlert => ({
 /** A subscription table in memory: SELECT lists it, DELETE removes one. */
 function fakePushDb(endpoints: string[]) {
   const rows = endpoints.map((endpoint) => ({ endpoint, p256dh: 'p', auth: 'a' }));
-  return {
-    rows,
-    query: (text: string, values?: unknown[]) => {
-      if (text.startsWith('DELETE')) {
-        const at = rows.findIndex((r) => r.endpoint === values?.[0]);
-        if (at >= 0) rows.splice(at, 1);
-        return Promise.resolve({ rows: [] });
-      }
-      return Promise.resolve({ rows: [...rows] });
-    },
+  const query = (text: string, values?: unknown[]) => {
+    if (text.startsWith('DELETE')) {
+      const at = rows.findIndex((r) => r.endpoint === values?.[1]);
+      if (at >= 0) rows.splice(at, 1);
+      return Promise.resolve({ rows: [] });
+    }
+    return Promise.resolve({ rows: text.startsWith('SELECT endpoint') ? [...rows] : [] });
   };
+  return { rows, connect: () => Promise.resolve({ query, release: () => undefined }) };
 }
 
 const recorder = (fail?: (target: PushTarget) => unknown) => {
@@ -88,7 +86,7 @@ test('a critical finding says critical, or exploited when it is on the CISA list
 test('a delivered match is reported as delivered and goes to every device', async () => {
   const db = fakePushDb(['https://push.example/a', 'https://push.example/b']);
   const push = recorder();
-  const delivered = await highMatchNotifier(db, push.send)([match(1), match(2)]);
+  const delivered = await highMatchNotifier(db, 'owner-1', push.send)([match(1), match(2)]);
   assert.deepEqual(delivered, [1, 2]);
   assert.equal(push.sent.length, 2);
   assert.equal(push.sent[0]?.payload.url, '/jobs');
@@ -96,8 +94,8 @@ test('a delivered match is reported as delivered and goes to every device', asyn
 
 test('with no subscribed device nothing counts as delivered, so it is tried again later', async () => {
   const push = recorder();
-  assert.deepEqual(await highMatchNotifier(fakePushDb([]), push.send)([match(1)]), []);
-  assert.deepEqual(await criticalNotifier(fakePushDb([]), push.send)([alert()]), []);
+  assert.deepEqual(await highMatchNotifier(fakePushDb([]), 'owner-1', push.send)([match(1)]), []);
+  assert.deepEqual(await criticalNotifier(fakePushDb([]), 'owner-1', push.send)([alert()]), []);
   assert.equal(push.sent.length, 0);
 });
 
@@ -105,20 +103,23 @@ test('a failed delivery stays undelivered, is logged without the endpoint, and a
   const db = fakePushDb(['https://push.example/down']);
   const lines: string[] = [];
   const failing = recorder(() => new Error('push service unavailable'));
-  assert.deepEqual(await highMatchNotifier(db, failing.send, (l) => lines.push(l))([match(1)]), []);
+  assert.deepEqual(
+    await highMatchNotifier(db, 'owner-1', failing.send, (l) => lines.push(l))([match(1)]),
+    [],
+  );
   assert.equal(lines.length, 1);
   assert.doesNotMatch(lines[0] ?? '', /push\.example/);
   assert.equal(db.rows.length, 1);
 
   const gone = recorder(() => Object.assign(new Error('gone'), { statusCode: 410 }));
-  assert.deepEqual(await criticalNotifier(db, gone.send)([alert()]), []);
+  assert.deepEqual(await criticalNotifier(db, 'owner-1', gone.send)([alert()]), []);
   assert.equal(db.rows.length, 0);
 });
 
 test('an empty batch sends nothing', async () => {
   const push = recorder();
   assert.deepEqual(
-    await highMatchNotifier(fakePushDb(['https://push.example/a']), push.send)([]),
+    await highMatchNotifier(fakePushDb(['https://push.example/a']), 'owner-1', push.send)([]),
     [],
   );
   assert.equal(push.sent.length, 0);
@@ -148,7 +149,7 @@ test('a fixture high match sends a push and is marked notified; a failed one is 
     jobDb([match(7)]) as never,
     career,
     quiet,
-    highMatchNotifier(subscribed, ok.send),
+    highMatchNotifier(subscribed, 'owner-1', ok.send),
   );
   assert.deepEqual(await run.handler({}, job), { scored: 0, high: 1, pushed: 1 });
   assert.deepEqual(marked, [[[7]]]);
@@ -159,7 +160,7 @@ test('a fixture high match sends a push and is marked notified; a failed one is 
     jobDb([match(7)]) as never,
     career,
     quiet,
-    highMatchNotifier(subscribed, bad.send),
+    highMatchNotifier(subscribed, 'owner-1', bad.send),
   );
   assert.deepEqual(await retry.handler({}, job), { scored: 0, high: 1, pushed: 0 });
   assert.deepEqual(marked, []);
@@ -193,12 +194,18 @@ test('the briefing push names the top story of each topic and opens the briefing
 test('a delivered briefing counts; no device or a failed send is retried; an empty one is not sent', async () => {
   const push = recorder();
   const one = fakePushDb(['https://push.example/a']);
-  assert.equal(await briefingNotifier(one, push.send)(briefing({ dev: 'Vite 9' })), true);
+  assert.equal(
+    await briefingNotifier(one, 'owner-1', push.send)(briefing({ dev: 'Vite 9' })),
+    true,
+  );
   assert.equal(push.sent[0]?.payload.url, '/briefing');
-  assert.equal(await briefingNotifier(fakePushDb([]), push.send)(briefing({ dev: 'A' })), false);
+  assert.equal(
+    await briefingNotifier(fakePushDb([]), 'owner-1', push.send)(briefing({ dev: 'A' })),
+    false,
+  );
   const down = recorder(() => new Error('down'));
-  assert.equal(await briefingNotifier(one, down.send)(briefing({ dev: 'A' })), false);
+  assert.equal(await briefingNotifier(one, 'owner-1', down.send)(briefing({ dev: 'A' })), false);
   const before = push.sent.length;
-  assert.equal(await briefingNotifier(one, push.send)(briefing()), true);
+  assert.equal(await briefingNotifier(one, 'owner-1', push.send)(briefing()), true);
   assert.equal(push.sent.length, before);
 });
