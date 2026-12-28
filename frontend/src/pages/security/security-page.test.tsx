@@ -41,7 +41,7 @@ function renderPage(handler: (url: string) => unknown) {
             url.includes('/critical')
               ? { critical: [] }
               : url.includes('/alerts')
-                ? { totals: {}, repos: [], trend: [] }
+                ? { totals: {}, repos: [], trend: [], unreadable: [] }
                 : handler(url),
           ),
           { status: 200 },
