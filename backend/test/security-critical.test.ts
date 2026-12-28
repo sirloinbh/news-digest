@@ -327,7 +327,6 @@ test('a finding or alert that returns after being resolved is new again; one tha
     severity: 'critical',
     cveId: null,
     aliases: [],
-    fixes: [],
   });
   await saveFindings(pool, finding, repos, new Date(0));
   await saveAlerts(pool, [alert], read, new Date(0));
