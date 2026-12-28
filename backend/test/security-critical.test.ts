@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
+import type { Http } from '../src/collect/types.js';
 import {
   alertDraft,
   criticalQueue,
@@ -17,7 +18,6 @@ import {
 } from '../src/security-alerts/critical.js';
 import { saveAlerts } from '../src/security-alerts/store.js';
 import { saveFindings, saveVuln } from '../src/security-deps/store.js';
-import type { Http } from '../src/collect/types.js';
 import { cisaKevAdvisories } from '../src/security-feeds/cisa-kev-advisories.js';
 import { advisoryQueue } from '../src/security-feeds/queue.js';
 import { saveAdvisories, saveExploitedCves } from '../src/security-feeds/store.js';
