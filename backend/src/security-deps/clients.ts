@@ -53,7 +53,7 @@ export type OsvVuln = {
   fixes?: PackageFix[];
 };
 
-export type PackageFix = { name: string; fixed: string };
+type PackageFix = { name: string; fixed: string };
 
 export type OsvClient = {
   /** The OSV ids that affect each `name@version`. A package with none is missing from the map. */
