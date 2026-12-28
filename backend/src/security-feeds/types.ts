@@ -31,6 +31,8 @@ type FetchResult =
   | {
       notModified: false;
       advisories: Advisory[];
+      /** Every CVE id of a known-exploited list, not only those of `advisories`. */
+      exploitedCves?: string[];
       etag: string | null;
       lastModified: string | null;
     };
@@ -41,5 +43,7 @@ export type AdvisoryAdapter = {
   name: string;
   /** Cron in Asia/Seoul. */
   cron: string;
+  /** The source gives `exploitedCves`. */
+  listsExploitedCves?: boolean;
   fetch(http: Http, conditional: Conditional): Promise<FetchResult>;
 };

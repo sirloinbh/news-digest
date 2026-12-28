@@ -53,6 +53,29 @@ export async function saveAlerts(
   return { added, resolved };
 }
 
+/**
+ * Replaces the unreadable kinds of each repo that answered this run. A repo that did not answer keeps what it had, and
+ * a repo that is no longer watched is dropped.
+ */
+export async function saveUnreadable(
+  db: Db,
+  unreadable: Map<string, AlertKind[]>,
+  watched: readonly string[],
+): Promise<void> {
+  const pairs = [...unreadable].flatMap(([repo, kinds]) => kinds.map((kind) => ({ repo, kind })));
+  await db.query(
+    'DELETE FROM alert_unreadable WHERE repo = ANY($1::text[]) OR NOT (repo = ANY($2::text[]))',
+    [[...unreadable.keys()], watched],
+  );
+  if (pairs.length === 0) return;
+  await db.query(
+    `INSERT INTO alert_unreadable (repo, kind)
+     SELECT x.repo, x.kind FROM jsonb_to_recordset($1::jsonb) AS x(repo text, kind text)
+     ON CONFLICT (repo, kind) DO NOTHING`,
+    [JSON.stringify(pairs)],
+  );
+}
+
 /** Records today's open counts by severity for the trend chart (a rerun on the same day overwrites it). */
 export async function saveTrend(db: Db): Promise<void> {
   await db.query(
@@ -79,6 +102,8 @@ export type Dashboard = {
   totals: Record<Severity, number>;
   repos: { repo: string; counts: Record<Severity, number>; alerts: DashboardAlert[] }[];
   trend: { day: string; total: number }[];
+  /** The alert lists the token could not read, so their alerts are unknown. */
+  unreadable: { repo: string; kinds: AlertKind[] }[];
 };
 
 const RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, unknown: 4 };
@@ -90,7 +115,10 @@ const zero = (): Record<Severity, number> => ({
   unknown: 0,
 });
 
-/** Open alerts by repo (the most severe repo first), the totals by severity and the daily trend of the last 30 days. */
+/**
+ * Open alerts by repo (the most severe repo first), the totals by severity, the daily trend of the last 30 days and
+ * the lists that could not be read.
+ */
 export async function readDashboard(db: Db): Promise<Dashboard> {
   const rows = await db.query<{
     repo: string;
@@ -135,5 +163,8 @@ export async function readDashboard(db: Db): Promise<Dashboard> {
     `SELECT to_char(day, 'YYYY-MM-DD') AS day, sum(open_count)::int AS total FROM alert_trend
       WHERE day > current_date - 30 GROUP BY day ORDER BY day`,
   );
-  return { totals, repos, trend: trend.rows };
+  const unreadable = await db.query<{ repo: string; kinds: AlertKind[] }>(
+    'SELECT repo, array_agg(kind ORDER BY kind) AS kinds FROM alert_unreadable GROUP BY repo ORDER BY repo',
+  );
+  return { totals, repos, trend: trend.rows, unreadable: unreadable.rows };
 }

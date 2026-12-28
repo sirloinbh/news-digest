@@ -2,7 +2,7 @@ import type { Db } from '../routes/shared.js';
 import { HttpError } from '../standard/http.js';
 import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
 import type { AlertKind, AlertReader, RepoAlert } from './github.js';
-import { saveAlerts, saveTrend } from './store.js';
+import { saveAlerts, saveTrend, saveUnreadable } from './store.js';
 
 const final = (error: unknown) =>
   error instanceof HttpError &&
@@ -13,7 +13,9 @@ const final = (error: unknown) =>
 /**
  * The daily alert collector (#24): read the open Dependabot, code scanning, secret scanning and type/security issue
  * lists of each repo. A repo that cannot be read keeps its alerts; if none can be read the job fails (ending at once on
- * a 4xx such as a bad token). Without the GitHub token (card #23) the run does nothing and says so in the log.
+ * a 4xx such as a bad token). The kinds the token may not read are stored per repo; a kind that no repo could be read
+ * for fails the job after the rest is saved. Without the GitHub token (card #23) the run does nothing and says so in
+ * the log.
  */
 export function alertQueue(
   db: Db,
@@ -34,12 +36,16 @@ export function alertQueue(
       const startedAt = new Date();
       const alerts: RepoAlert[] = [];
       const readKinds = new Map<string, AlertKind[]>();
+      const unreadable = new Map<string, AlertKind[]>();
       let lastError: unknown;
       for (const repo of repos) {
         try {
           const result = await reader.readAlerts(repo);
           alerts.push(...result.alerts);
           readKinds.set(repo, result.read);
+          unreadable.set(repo, result.unreadable);
+          if (result.unreadable.length > 0)
+            log({ level: 'error', event: 'alerts_unreadable', repo, kinds: result.unreadable });
         } catch (error) {
           lastError = error;
           log({
@@ -55,7 +61,14 @@ export function alertQueue(
         throw final(lastError) ? new NonRetryable(message) : lastError;
       }
       const saved = await saveAlerts(db, alerts, readKinds, startedAt);
+      await saveUnreadable(db, unreadable, repos);
       await saveTrend(db);
+      const readSomewhere = new Set([...readKinds.values()].flat());
+      const denied = [...new Set([...unreadable.values()].flat())].filter(
+        (kind) => !readSomewhere.has(kind),
+      );
+      if (denied.length > 0)
+        throw new NonRetryable(`The GitHub token cannot read: ${denied.join(', ')}`);
       log({ event: 'alerts_done', repos: readKinds.size, alerts: alerts.length, ...saved });
       return { repos: readKinds.size, alerts: alerts.length, ...saved };
     },

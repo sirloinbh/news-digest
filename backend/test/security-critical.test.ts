@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
+import type { Http } from '../src/collect/types.js';
 import {
   alertDraft,
   criticalQueue,
@@ -18,7 +19,9 @@ import {
 import { chooseFix } from '../src/security-alerts/fix-version.js';
 import { saveAlerts } from '../src/security-alerts/store.js';
 import { saveFindings, saveVuln } from '../src/security-deps/store.js';
-import { saveAdvisories } from '../src/security-feeds/store.js';
+import { cisaKevAdvisories } from '../src/security-feeds/cisa-kev-advisories.js';
+import { advisoryQueue } from '../src/security-feeds/queue.js';
+import { saveAdvisories, saveExploitedCves } from '../src/security-feeds/store.js';
 
 // The critical-finding watch (#25). Fixtures only: no push channel exists yet, so the notifier is a fake.
 
@@ -141,9 +144,10 @@ async function ownDatabase(t: TestContext) {
     '003_articles.sql',
     '008_security_advisories.sql',
     '009_dependency_findings.sql',
-    '024_osv_fixes.sql',
     '010_repo_alerts.sql',
     '013_critical_notified.sql',
+    '023_known_exploited_cves.sql',
+    '024_osv_fixes.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -182,6 +186,7 @@ async function seed(pool: Pool) {
   await saveAdvisories(pool, 'cisa-kev-advisories', [
     { ...adv('CVE-2026-2222', 'CVE-2026-2222', []), severity: 'unknown' as const },
   ]);
+  await saveExploitedCves(pool, ['CVE-2026-2222']);
   const finding = (repo: string, pkg: string, osvId: string) => ({
     repo,
     package: pkg,
@@ -298,6 +303,54 @@ test('the draft takes the fix from OSV, for the installed release line', async (
   });
   const [alert] = await listCritical(pool);
   assert.match(alert.draft.body, /Upgrade to 5\.2\.0 or later\./);
+});
+
+test('a finding whose CVE is older than the newest 100 known-exploited entries is critical', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const vulnerabilities = Array.from({ length: 150 }, (_, i) => ({
+    cveID: `CVE-2025-${10_000 + i}`,
+    dateAdded: new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10),
+  }));
+  const http: Http = {
+    get: () =>
+      Promise.resolve({
+        status: 200,
+        body: JSON.stringify({ vulnerabilities }),
+        etag: null,
+        lastModified: null,
+      }),
+  };
+  await advisoryQueue(pool, cisaKevAdvisories, http, quiet).handler({}, job);
+  await saveFindings(
+    pool,
+    [
+      {
+        repo: 'sirloinbh/a',
+        package: 'old-lib',
+        version: '1.0.0',
+        dev: false,
+        osvId: 'GHSA-OLD',
+      },
+    ],
+    ['sirloinbh/a'],
+    new Date(0),
+  );
+  await saveVuln(pool, {
+    id: 'GHSA-OLD',
+    summary: 'Old but exploited',
+    severity: 'high',
+    cveId: 'CVE-2025-10000',
+    aliases: ['CVE-2025-10000'],
+  });
+  assert.deepEqual(
+    (await listCritical(pool)).map((a) => [a.title, a.exploited]),
+    [['old-lib 1.0.0: CVE-2025-10000', true]],
+  );
+  const { rows } = await pool.query<{ total: number }>(
+    'SELECT count(*)::int AS total FROM security_advisories',
+  );
+  assert.equal(rows[0].total, 100);
 });
 
 test('the critical route lists the open critical findings with their issue drafts', async (t) => {

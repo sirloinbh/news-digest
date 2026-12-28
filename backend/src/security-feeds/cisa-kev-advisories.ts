@@ -5,7 +5,8 @@ import type { AdvisoryAdapter } from './types.js';
 
 // The CISA Known Exploited Vulnerabilities list, CC0 (docs/sources.md), as advisories. The list has no severity, so
 // the severity is unknown here; what matters is that the CVE is exploited in the wild, and a GitHub advisory with the
-// same CVE id shows it (the list query joins them by CVE id). Its entries also still appear as articles (collect/).
+// same CVE id shows it. Only the newest entries become advisories; every CVE id of the list is kept in
+// `known_exploited_cves`, which the exploited checks read (#135). Its entries also still appear as articles (collect/).
 const URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
 const NEWEST = 100;
 
@@ -27,10 +28,12 @@ export const cisaKevAdvisories: AdvisoryAdapter = {
   id: 'cisa-kev-advisories',
   name: 'CISA Known Exploited Vulnerabilities',
   cron: '35 * * * *',
+  listsExploitedCves: true,
   async fetch(http, conditional) {
     const response = await http.get(URL, conditional);
     if (response.status === 304) return { notModified: true };
     const { vulnerabilities } = catalog.parse(JSON.parse(response.body));
+    const exploitedCves = vulnerabilities.flatMap((v) => normalizeCveId(v.cveID) ?? []);
     const advisories = vulnerabilities
       .sort((a, b) => (b.dateAdded ?? '').localeCompare(a.dateAdded ?? ''))
       .slice(0, NEWEST)
@@ -55,6 +58,7 @@ export const cisaKevAdvisories: AdvisoryAdapter = {
     return {
       notModified: false,
       advisories,
+      exploitedCves,
       etag: response.etag,
       lastModified: response.lastModified,
     };
