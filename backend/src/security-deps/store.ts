@@ -35,7 +35,9 @@ export async function saveFindings(
        SELECT x.repo, x.package, x.version, x.dev, x.osv_id
          FROM jsonb_to_recordset($1::jsonb) AS x(repo text, package text, version text, dev boolean, osv_id text)
        ON CONFLICT (repo, package, version, osv_id) DO UPDATE
-          SET dev = EXCLUDED.dev, last_seen_at = now(), resolved_at = NULL
+          SET dev = EXCLUDED.dev, last_seen_at = now(), resolved_at = NULL,
+              -- One that had been resolved is new again, so it is pushed again.
+              notified_at = CASE WHEN dependency_findings.resolved_at IS NULL THEN dependency_findings.notified_at END
        RETURNING (xmax = 0) AS inserted`,
       [JSON.stringify(rows)],
     );

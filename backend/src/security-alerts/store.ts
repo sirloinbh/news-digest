@@ -32,7 +32,9 @@ export async function saveAlerts(
                                                  location text, url text, fix_url text, created_at timestamptz)
        ON CONFLICT (repo, kind, number) DO UPDATE
           SET severity = EXCLUDED.severity, title = EXCLUDED.title, location = EXCLUDED.location,
-              last_seen_at = now(), resolved_at = NULL
+              last_seen_at = now(), resolved_at = NULL,
+              -- One that had been resolved is new again, so it is pushed again.
+              notified_at = CASE WHEN repo_alerts.resolved_at IS NULL THEN repo_alerts.notified_at END
        RETURNING (xmax = 0) AS inserted`,
       [JSON.stringify(rows)],
     );

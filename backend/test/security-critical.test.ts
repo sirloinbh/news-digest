@@ -353,6 +353,55 @@ test('a finding whose CVE is older than the newest 100 known-exploited entries i
   assert.equal(rows[0].total, 100);
 });
 
+test('a finding or alert that returns after being resolved is new again; one that stays open is not', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const finding = [
+    { repo: 'sirloinbh/a', package: 'lib', version: '1.0.0', dev: false, osvId: 'GHSA-BACK' },
+  ];
+  const alert = {
+    repo: 'sirloinbh/a',
+    kind: 'dependabot' as const,
+    number: 1,
+    severity: 'critical' as const,
+    title: 'Bad library',
+    location: null,
+    url: 'https://github.com/sirloinbh/a/security/dependabot/1',
+    fixUrl: null,
+    createdAt: new Date('2026-12-01'),
+  };
+  const repos = ['sirloinbh/a'];
+  const read = new Map([['sirloinbh/a', ['dependabot' as const]]]);
+  const later = () => new Date(Date.now() + 60_000);
+  await saveVuln(pool, {
+    id: 'GHSA-BACK',
+    summary: 'Comes back',
+    severity: 'critical',
+    cveId: null,
+    aliases: [],
+  });
+  await saveFindings(pool, finding, repos, new Date(0));
+  await saveAlerts(pool, [alert], read, new Date(0));
+  const sent: string[] = [];
+  const notify: NotifyCritical = (alerts) => {
+    sent.push(...alerts.map((a) => a.kind));
+    return Promise.resolve(alerts);
+  };
+  const run = () => criticalQueue(pool, quiet, notify).handler({}, job);
+  await run();
+  await saveFindings(pool, finding, repos, new Date(0));
+  await saveAlerts(pool, [alert], read, new Date(0));
+  await run();
+  assert.equal(sent.length, 2, 'what stays open is pushed once');
+  await saveFindings(pool, [], repos, later());
+  await saveAlerts(pool, [], read, later());
+  await saveFindings(pool, finding, repos, new Date(0));
+  await saveAlerts(pool, [alert], read, new Date(0));
+  await run();
+  await run();
+  assert.deepEqual(sent, ['dependency', 'alert', 'dependency', 'alert']);
+});
+
 test('old OSV details are fetched again, so a rating or CVE id that comes later is seen', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);

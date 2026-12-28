@@ -256,6 +256,8 @@ async function ownDatabase(t: TestContext) {
     '008_security_advisories.sql',
     '009_dependency_findings.sql',
     '023_known_exploited_cves.sql',
+    '010_repo_alerts.sql',
+    '013_critical_notified.sql',
     '024_osv_fixes.sql',
   ]) {
     await pool.query(
