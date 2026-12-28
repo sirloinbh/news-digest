@@ -29,6 +29,8 @@ const news = (over: Partial<News>): News => ({
   ...over,
 });
 
+const check = { lastSuccessAt: new Date().toISOString(), unreadRepos: [] };
+
 function renderPage(handler: (url: string) => unknown) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -39,10 +41,12 @@ function renderPage(handler: (url: string) => unknown) {
         new Response(
           JSON.stringify(
             url.includes('/critical')
-              ? { critical: [] }
+              ? { critical: [], checks: { dependencies: check, alerts: check } }
               : url.includes('/alerts')
-                ? { totals: {}, repos: [], trend: [], unreadable: [] }
-                : handler(url),
+                ? { totals: {}, repos: [], trend: [], unreadable: [], check }
+                : url.includes('/dependencies')
+                  ? { check, ...(handler(url) as object) }
+                  : handler(url),
           ),
           { status: 200 },
         ),

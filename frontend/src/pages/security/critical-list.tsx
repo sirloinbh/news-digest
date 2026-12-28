@@ -5,6 +5,7 @@ import { LoadFailed, LoadingRegion } from '../../components/load-state/load-stat
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
 import { apiKey, useApiQuery } from '../../lib/query';
+import { type CheckState, CheckStatus } from './check-status';
 
 export type CriticalItem = {
   kind: 'dependency' | 'alert';
@@ -21,18 +22,33 @@ const PATH = '/api/security/critical';
 // What needs a fix now: critical or known-exploited findings in my repos, each with a ready issue text (title and
 // body with the repo, package and fix version) to copy into a new issue.
 export function CriticalList() {
-  const critical = useApiQuery<{ critical: CriticalItem[] }>(apiKey(PATH), PATH);
+  const critical = useApiQuery<{
+    critical: CriticalItem[];
+    checks: { dependencies: CheckState; alerts: CheckState };
+  }>(apiKey(PATH), PATH);
   if (critical.isPending) return <LoadingRegion label="Loading critical findings" />;
   if (critical.isError)
     return <LoadFailed message={critical.error.message} onRetry={() => void critical.refetch()} />;
+  const { checks } = critical.data;
+  const status = (
+    <div className="flex flex-col gap-1">
+      <CheckStatus label="Dependency check" check={checks.dependencies} />
+      <CheckStatus label="Alert check" check={checks.alerts} />
+    </div>
+  );
   if (critical.data.critical.length === 0)
     return (
-      <EmptyState
-        title="Nothing critical in my repos"
-        description="Critical or known-exploited findings show up here with a ready issue text."
-      />
+      <div className="flex flex-col gap-3">
+        {status}
+        {checks.dependencies.lastSuccessAt && checks.alerts.lastSuccessAt && (
+          <EmptyState
+            title="Nothing critical in my repos"
+            description="Critical or known-exploited findings show up here with a ready issue text."
+          />
+        )}
+      </div>
     );
-  return (
+  const list = (
     <List aria-label="Critical findings">
       {critical.data.critical.map((item) => (
         <ListItem key={`${item.kind}-${item.id}`} className="flex-col items-stretch gap-2 py-3">
@@ -55,5 +71,11 @@ export function CriticalList() {
         </ListItem>
       ))}
     </List>
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      {status}
+      {list}
+    </div>
   );
 }

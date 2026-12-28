@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
+import type { CheckState } from '../src/security-alerts/checks.js';
 import {
   createGithubReader,
   createOsvClient,
@@ -238,6 +239,7 @@ async function ownDatabase(t: TestContext) {
     '008_security_advisories.sql',
     '009_dependency_findings.sql',
     '023_known_exploited_cves.sql',
+    '025_security_checks.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -387,4 +389,26 @@ test('the dependencies route lists open findings by repo', async (t) => {
   assert.equal(res.status, 200);
   assert.equal(body.repos[0].repo, 'sirloinbh/app');
   assert.equal(body.repos[0].findings[0].severity, 'unknown');
+});
+
+test('the dependency check is recorded and returned with the findings and the critical list', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const server = createApp(pool).listen(0);
+  t.after(() => void server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/security`;
+  const checkOf = async () =>
+    ((await (await fetch(`${base}/dependencies`)).json()) as { check: CheckState }).check;
+  assert.deepEqual(await checkOf(), { lastSuccessAt: null, unreadRepos: [] });
+  const github: GithubReader = {
+    readLockfile: async (repo) => {
+      if (repo.endsWith('/bad')) throw new HttpError(500, 'boom');
+      return LOCK;
+    },
+  };
+  const repos = ['sirloinbh/bad', 'sirloinbh/good'];
+  await dependencyQueue(pool, github, osvWith({}), repos, quiet).handler({}, job);
+  const check = await checkOf();
+  assert.ok(check.lastSuccessAt);
+  assert.deepEqual(check.unreadRepos, ['sirloinbh/bad']);
 });

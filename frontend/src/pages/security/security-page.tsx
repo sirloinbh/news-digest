@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/ui/empty-state';
 import { SegmentedControl } from '../../components/ui/segmented-control';
 import { apiKey, useApiQuery } from '../../lib/query';
 import { AlertsPanel } from './alerts-panel';
+import { type CheckState, CheckStatus } from './check-status';
 import { CriticalList } from './critical-list';
 
 type Severity = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
@@ -122,22 +123,29 @@ function Advisories({ filter }: { filter: Filter }) {
 }
 
 function Dependencies() {
-  const repos = useApiQuery<{ repos: RepoFindings[] }>(
+  const repos = useApiQuery<{ repos: RepoFindings[]; check: CheckState }>(
     apiKey(DEPENDENCIES_PATH),
     DEPENDENCIES_PATH,
   );
   if (repos.isPending) return <LoadingRegion label="Loading dependency findings" />;
   if (repos.isError)
     return <LoadFailed message={repos.error.message} onRetry={() => void repos.refetch()} />;
+  const status = <CheckStatus label="Dependency check" check={repos.data.check} />;
   if (repos.data.repos.length === 0)
     return (
-      <EmptyState
-        title="No known vulnerabilities in my repos"
-        description="The lockfiles are checked once a day, once the GitHub read token is set."
-      />
+      <div className="flex flex-col gap-3">
+        {status}
+        {repos.data.check.lastSuccessAt && (
+          <EmptyState
+            title="No known vulnerabilities in my repos"
+            description="The lockfiles are checked once a day, once the GitHub read token is set."
+          />
+        )}
+      </div>
     );
   return (
     <div className="flex flex-col gap-3">
+      {status}
       {repos.data.repos.map(({ repo, findings }) => (
         <section key={repo} aria-label={shortRepo(repo)} className="flex flex-col gap-1">
           <h3>

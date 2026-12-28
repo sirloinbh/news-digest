@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
+import { readCheck } from '../src/security-alerts/checks.js';
 import { type AlertReader, createAlertReader } from '../src/security-alerts/github.js';
 import { alertQueue } from '../src/security-alerts/queue.js';
 import { readDashboard } from '../src/security-alerts/store.js';
@@ -218,6 +219,7 @@ async function ownDatabase(t: TestContext) {
     '008_security_advisories.sql',
     '010_repo_alerts.sql',
     '022_alert_unreadable.sql',
+    '025_security_checks.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -306,5 +308,25 @@ test('the alerts route answers the dashboard', async (t) => {
     repos: [],
     trend: [],
     unreadable: [],
+    check: { lastSuccessAt: null, unreadRepos: [] },
   });
+});
+
+test('the alerts check is recorded with the repos it could not read, and not when none could be read', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  assert.deepEqual(await readCheck(pool, 'alerts'), { lastSuccessAt: null, unreadRepos: [] });
+  const reader = (failing: string[]): AlertReader => ({
+    readAlerts: (repo) =>
+      failing.includes(repo)
+        ? Promise.reject(new HttpError(503, 'busy'))
+        : Promise.resolve({ alerts: [], read: ['dependabot'], unreadable: [] }),
+  });
+  const repos = ['sirloinbh/a', 'sirloinbh/b'];
+  await assert.rejects(alertQueue(pool, reader(repos), repos, quiet).handler({}, job));
+  assert.equal((await readDashboard(pool)).check.lastSuccessAt, null);
+  await alertQueue(pool, reader(['sirloinbh/b']), repos, quiet).handler({}, job);
+  const { check } = await readDashboard(pool);
+  assert.ok(check.lastSuccessAt);
+  assert.deepEqual(check.unreadRepos, ['sirloinbh/b']);
 });

@@ -74,17 +74,17 @@ export const operations: Record<string, Operation> = {
   },
   'GET /api/security/critical': {
     summary:
-      'List the open critical or known-exploited findings and alerts of my repos, each with an issue draft (title and body)',
+      'List the open critical or known-exploited findings and alerts of my repos, each with an issue draft (title and body), and when each check last ran',
     status: [200],
   },
   'GET /api/security/alerts': {
     summary:
-      'Show the open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, a 30-day trend, and the lists the token could not read',
+      'Show the open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, a 30-day trend, the lists the token could not read, and when the check last ran',
     status: [200],
   },
   'GET /api/security/dependencies': {
     summary:
-      'List the open vulnerabilities in the installed npm packages of my repos, by repo, most severe first',
+      'List the open vulnerabilities in the installed npm packages of my repos, by repo, most severe first, and when the check last ran',
     status: [200],
   },
   'GET /api/security/news': {
