@@ -49,7 +49,11 @@ export type OsvVuln = {
   severity: Severity;
   cveId: string | null;
   aliases: string[];
+  /** The fixed versions of the affected npm packages, one entry per range that has one. */
+  fixes?: PackageFix[];
 };
+
+type PackageFix = { name: string; fixed: string };
 
 export type OsvClient = {
   /** The OSV ids that affect each `name@version`. A package with none is missing from the map. */
@@ -74,7 +78,38 @@ const vulnAnswer = z.object({
   summary: z.string().optional(),
   aliases: z.array(z.string()).max(100).optional(),
   database_specific: z.object({ severity: z.string().optional() }).passthrough().optional(),
+  affected: z
+    .array(
+      z.object({
+        package: z.object({ ecosystem: z.string(), name: z.string() }).optional(),
+        ranges: z
+          .array(
+            z.object({
+              type: z.string(),
+              events: z.array(z.object({ fixed: z.string().max(100).optional() })),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .optional(),
 });
+
+const MAX_FIXES = 500;
+
+// GIT ranges name commits, not versions.
+const fixesOf = (affected: z.infer<typeof vulnAnswer>['affected']): PackageFix[] =>
+  (affected ?? [])
+    .flatMap(({ package: pkg, ranges }) =>
+      pkg?.ecosystem === 'npm'
+        ? (ranges ?? [])
+            .filter((range) => range.type !== 'GIT')
+            .flatMap((range) =>
+              range.events.flatMap((e) => (e.fixed ? [{ name: pkg.name, fixed: e.fixed }] : [])),
+            )
+        : [],
+    )
+    .slice(0, MAX_FIXES);
 
 export function createOsvClient(options: { fetchImpl?: typeof fetch } = {}): OsvClient {
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -127,6 +162,7 @@ export function createOsvClient(options: { fetchImpl?: typeof fetch } = {}): Osv
         severity: normalizeSeverity(vuln.database_specific?.severity),
         cveId: aliases.map((alias) => normalizeCveId(alias)).find((cve) => cve !== null) ?? null,
         aliases: aliases.slice(0, 20),
+        fixes: fixesOf(vuln.affected),
       };
     },
   };
