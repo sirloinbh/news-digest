@@ -52,11 +52,11 @@ export async function saveFindings(
   return { added, resolved: resolved.rowCount ?? 0 };
 }
 
-/** The OSV ids that have a finding but no stored details yet, newest findings first. */
+/** The OSV ids that have a finding but no stored details or fixed versions yet, newest findings first. */
 export async function listIdsWithoutDetails(db: Db, limit: number): Promise<string[]> {
   const result = await db.query<{ osv_id: string }>(
     `SELECT f.osv_id FROM dependency_findings f
-      WHERE f.resolved_at IS NULL AND NOT EXISTS (SELECT 1 FROM osv_vulns v WHERE v.osv_id = f.osv_id)
+      WHERE f.resolved_at IS NULL AND NOT EXISTS (SELECT 1 FROM osv_vulns v WHERE v.osv_id = f.osv_id AND v.fixes IS NOT NULL)
       GROUP BY f.osv_id ORDER BY max(f.first_seen_at) DESC LIMIT $1`,
     [limit],
   );
@@ -65,11 +65,18 @@ export async function listIdsWithoutDetails(db: Db, limit: number): Promise<stri
 
 export async function saveVuln(db: Db, vuln: OsvVuln): Promise<void> {
   await db.query(
-    `INSERT INTO osv_vulns (osv_id, summary, severity, cve_id, aliases) VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO osv_vulns (osv_id, summary, severity, cve_id, aliases, fixes) VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (osv_id) DO UPDATE
         SET summary = EXCLUDED.summary, severity = EXCLUDED.severity, cve_id = EXCLUDED.cve_id,
-            aliases = EXCLUDED.aliases, fetched_at = now()`,
-    [vuln.id, vuln.summary, vuln.severity, vuln.cveId, JSON.stringify(vuln.aliases)],
+            aliases = EXCLUDED.aliases, fixes = EXCLUDED.fixes, fetched_at = now()`,
+    [
+      vuln.id,
+      vuln.summary,
+      vuln.severity,
+      vuln.cveId,
+      JSON.stringify(vuln.aliases),
+      JSON.stringify(vuln.fixes ?? []),
+    ],
   );
 }
 

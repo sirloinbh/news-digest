@@ -16,6 +16,7 @@ import {
   listCritical,
   type NotifyCritical,
 } from '../src/security-alerts/critical.js';
+import { chooseFix } from '../src/security-alerts/fix-version.js';
 import { saveAlerts } from '../src/security-alerts/store.js';
 import { saveFindings, saveVuln } from '../src/security-deps/store.js';
 import { cisaKevAdvisories } from '../src/security-feeds/cisa-kev-advisories.js';
@@ -59,6 +60,31 @@ test('the dependency issue draft names the repo, package, version and the fix ve
   });
   assert.match(none.body, /No fixed version is listed yet/);
   assert.doesNotMatch(none.body, /known-exploited/);
+});
+
+test('the fix version is the lowest one above the installed version', () => {
+  const fixes = ['4.17.1', '5.2.0'];
+  assert.equal(chooseFix('5.1.0', fixes).fixedVersion, '5.2.0');
+  assert.equal(chooseFix('4.0.0', fixes).fixedVersion, '4.17.1');
+  assert.equal(chooseFix('9.0.0', ['10.0.1', '9.2.3']).fixedVersion, '9.2.3');
+  assert.equal(chooseFix('9.3.0', ['10.0.1', '9.2.3']).fixedVersion, '10.0.1');
+  assert.equal(chooseFix('2.0.0-rc.1', ['2.0.0']).fixedVersion, '2.0.0');
+  assert.equal(chooseFix('2.0.0-rc.2', ['2.0.0-rc.10']).fixedVersion, '2.0.0-rc.10');
+  assert.deepEqual(chooseFix('6.0.0', fixes), { fixedVersion: null, listed: fixes });
+  assert.deepEqual(chooseFix('1.0.0', []), { fixedVersion: null, listed: [] });
+  const draft = dependencyDraft({
+    repo: 'o/r',
+    package: 'x',
+    version: '6.0.0',
+    osvId: 'GHSA-3',
+    cveId: null,
+    summary: '',
+    exploited: false,
+    fixedVersion: null,
+    listedVersions: fixes,
+    url: 'u',
+  });
+  assert.match(draft.body, /Fixed versions listed: 4\.17\.1, 5\.2\.0\./);
 });
 
 test('the alert issue draft never holds a secret value and asks to rotate a leaked secret', () => {
@@ -121,6 +147,7 @@ async function ownDatabase(t: TestContext) {
     '010_repo_alerts.sql',
     '013_critical_notified.sql',
     '023_known_exploited_cves.sql',
+    '024_osv_fixes.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -251,6 +278,31 @@ test('a critical or exploited finding is pushed once; a failed push is tried aga
     3,
     'the list route still shows pushed ones',
   );
+});
+
+test('the draft takes the fix from OSV, for the installed release line', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await saveFindings(
+    pool,
+    [{ repo: 'sirloinbh/a', package: 'lines', version: '5.1.0', dev: false, osvId: 'GHSA-OSV' }],
+    ['sirloinbh/a'],
+    new Date(0),
+  );
+  await saveVuln(pool, {
+    id: 'GHSA-OSV',
+    summary: 'Only in OSV',
+    severity: 'critical',
+    cveId: null,
+    aliases: [],
+    fixes: [
+      { name: 'lines', fixed: '4.17.1' },
+      { name: 'lines', fixed: '5.2.0' },
+      { name: 'other', fixed: '5.1.1' },
+    ],
+  });
+  const [alert] = await listCritical(pool);
+  assert.match(alert.draft.body, /Upgrade to 5\.2\.0 or later\./);
 });
 
 test('a finding whose CVE is older than the newest 100 known-exploited entries is critical', async (t) => {

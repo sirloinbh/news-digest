@@ -1,5 +1,6 @@
 import type { Db } from '../routes/shared.js';
 import type { JobLog, JobQueue } from '../standard/jobs.js';
+import { chooseFix } from './fix-version.js';
 
 // The rule of #25: a finding that is critical or on the CISA known-exploited list and affects one of my repos is new
 // until it has been pushed. Two kinds: a vulnerable npm package found in a lockfile (#22) and a critical alert read
@@ -32,6 +33,8 @@ type DependencyInput = {
   summary: string;
   exploited: boolean;
   fixedVersion: string | null;
+  /** The fixed versions to show when none of them can be picked for the installed one. */
+  listedVersions?: string[];
   url: string;
 };
 
@@ -40,7 +43,9 @@ export function dependencyDraft(input: DependencyInput): CriticalAlert['draft'] 
   const id = input.cveId ?? input.osvId;
   const fix = input.fixedVersion
     ? `Upgrade to ${input.fixedVersion} or later.`
-    : 'No fixed version is listed yet; check the advisory.';
+    : input.listedVersions?.length
+      ? `Fixed versions listed: ${input.listedVersions.join(', ')}. Check the advisory for the one that covers ${input.version}.`
+      : 'No fixed version is listed yet; check the advisory.';
   return {
     title: `security: upgrade ${input.package} (${id})`,
     body: [
@@ -102,13 +107,15 @@ export async function listCritical(db: Db, onlyNew = true): Promise<CriticalAler
     cve_id: string | null;
     summary: string;
     exploited: boolean;
-    fixed: string | null;
+    osv_fixes: { name: string; fixed: string }[] | null;
+    advisory_fixed: string[] | null;
   }>(
     `SELECT f.id, f.repo, f.package, f.version, f.osv_id, v.cve_id, v.summary,
             EXISTS (SELECT 1 FROM known_exploited_cves k WHERE k.cve_id = v.cve_id) AS exploited,
-            (SELECT min(p ->> 'fixed') FROM security_advisories a, jsonb_array_elements(a.packages) p
+            v.fixes AS osv_fixes,
+            (SELECT array_agg(p ->> 'fixed') FROM security_advisories a, jsonb_array_elements(a.packages) p
               WHERE (a.advisory_id = f.osv_id OR (v.cve_id IS NOT NULL AND a.cve_id = v.cve_id))
-                AND p ->> 'name' = f.package AND p ->> 'fixed' IS NOT NULL) AS fixed
+                AND p ->> 'name' = f.package AND p ->> 'fixed' IS NOT NULL) AS advisory_fixed
        FROM dependency_findings f JOIN osv_vulns v ON v.osv_id = f.osv_id
       WHERE f.resolved_at IS NULL AND ($1 = false OR f.notified_at IS NULL)
         AND (v.severity = 'critical'
@@ -131,6 +138,11 @@ export async function listCritical(db: Db, onlyNew = true): Promise<CriticalAler
   return [
     ...deps.rows.map((row): CriticalAlert => {
       const url = `https://osv.dev/vulnerability/${encodeURIComponent(row.osv_id)}`;
+      // OSV's own ranges first; the stored GitHub advisory only when OSV names no fix for the package.
+      const fromOsv = (row.osv_fixes ?? [])
+        .filter((fix) => fix.name === row.package)
+        .map((fix) => fix.fixed);
+      const fix = chooseFix(row.version, fromOsv.length > 0 ? fromOsv : (row.advisory_fixed ?? []));
       const input: DependencyInput = {
         repo: row.repo,
         package: row.package,
@@ -139,7 +151,8 @@ export async function listCritical(db: Db, onlyNew = true): Promise<CriticalAler
         cveId: row.cve_id,
         summary: row.summary,
         exploited: row.exploited,
-        fixedVersion: row.fixed,
+        fixedVersion: fix.fixedVersion,
+        listedVersions: fix.listed,
         url,
       };
       return {
