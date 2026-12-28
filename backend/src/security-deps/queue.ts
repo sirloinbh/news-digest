@@ -3,7 +3,7 @@ import { HttpError } from '../standard/http.js';
 import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
 import type { GithubReader, OsvClient, OsvPackage } from './clients.js';
 import { type LockedPackage, parseLockfile } from './lockfile.js';
-import { type Finding, listIdsWithoutDetails, saveFindings, saveVuln } from './store.js';
+import { type Finding, listIdsToFetch, saveFindings, saveVuln } from './store.js';
 
 /** The repos whose lockfiles are checked: every app and shared service with an npm lockfile. Override with SECURITY_REPOS. */
 const DEFAULT_REPOS = [
@@ -22,7 +22,7 @@ const DEFAULT_REPOS = [
   'sirloinbh/shared-ai',
 ] as const;
 
-/** How many new vulnerability ids get their details fetched in one run; the rest wait for the next run. */
+/** How many vulnerability ids get their details fetched in one run, new or old; the rest wait for the next run. */
 const DETAILS_PER_RUN = 60;
 
 /** `SECURITY_REPOS` is a comma-separated list of `owner/repo`; anything else is ignored. */
@@ -105,7 +105,7 @@ export function dependencyQueue(
       const saved = await saveFindings(db, findings, [...locked.keys()], startedAt);
 
       let details = 0;
-      for (const id of await listIdsWithoutDetails(db, DETAILS_PER_RUN)) {
+      for (const id of await listIdsToFetch(db, DETAILS_PER_RUN)) {
         try {
           await saveVuln(db, await osv.getVuln(id));
           details++;
