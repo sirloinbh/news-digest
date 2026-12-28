@@ -20,7 +20,12 @@ import {
   normalizeSeverity,
   severityFromScore,
 } from '../src/security-feeds/severity.js';
-import { listAdvisories, listSecurityNews, saveAdvisories } from '../src/security-feeds/store.js';
+import {
+  listAdvisories,
+  listSecurityNews,
+  saveAdvisories,
+  saveExploitedCves,
+} from '../src/security-feeds/store.js';
 import type { Advisory } from '../src/security-feeds/types.js';
 import { HttpError } from '../src/standard/http.js';
 import { NonRetryable } from '../src/standard/jobs.js';
@@ -146,6 +151,51 @@ test('the CISA adapter makes advisories with the CVE as id, newest first, severi
   );
 });
 
+// 150 entries, one a day: CVE-2026-10000 is the oldest and far outside the newest 100.
+const BIG_CATALOG = {
+  vulnerabilities: Array.from({ length: 150 }, (_, i) => ({
+    cveID: `CVE-2026-${10_000 + i}`,
+    dateAdded: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+  })),
+};
+
+test('the CISA adapter keeps 100 advisories and gives every CVE id of the list', async () => {
+  const result = await cisaKevAdvisories.fetch(one(ok(BIG_CATALOG)), none);
+  assert.equal(result.notModified, false);
+  if (result.notModified) return;
+  assert.equal(result.advisories.length, 100);
+  assert.ok(!result.advisories.some((a) => a.cveId === 'CVE-2026-10000'));
+  assert.equal(result.exploitedCves?.length, 150);
+  assert.ok(result.exploitedCves?.includes('CVE-2026-10000'));
+});
+
+test('while no exploited CVE is stored, the CISA job asks without the stored ETag', async () => {
+  for (const [stored, expected] of [
+    [0, null],
+    [1, '"kept"'],
+  ] as const) {
+    const db = {
+      query: (text: string) => {
+        const rows = text.includes('FROM known_exploited_cves')
+          ? Array.from({ length: stored }, () => ({}))
+          : text.startsWith('SELECT etag')
+            ? [{ etag: '"kept"', last_modified: null }]
+            : [];
+        return Promise.resolve({ rows, rowCount: 0 });
+      },
+    };
+    const sent: (string | null)[] = [];
+    const http: Http = {
+      get: (_url, conditional) => {
+        sent.push(conditional?.etag ?? null);
+        return Promise.resolve(ok('', { status: 304 }));
+      },
+    };
+    await advisoryQueue(db as never, cisaKevAdvisories, http, quiet).handler({}, job);
+    assert.deepEqual(sent, [expected]);
+  }
+});
+
 test('both advisory adapters report a 304 as not modified', async () => {
   for (const adapter of [githubAdvisories, cisaKevAdvisories]) {
     assert.deepEqual(
@@ -243,6 +293,7 @@ async function ownDatabase(t: TestContext) {
     '003_articles.sql',
     '008_security_advisories.sql',
     '009_dependency_findings.sql',
+    '023_known_exploited_cves.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -299,6 +350,7 @@ test('advisories are stored once, refreshed, filtered by severity and marked exp
       publishedAt: new Date('2026-10-01T00:00:00Z'),
     }),
   ]);
+  await saveExploitedCves(pool, ['CVE-2026-0001']);
   const all = await listAdvisories(pool, null);
   assert.deepEqual(
     all.map((a) => [a.advisoryId, a.severity, a.exploited]),

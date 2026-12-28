@@ -9,7 +9,7 @@ import type { Http } from '../collect/types.js';
 import type { Db } from '../routes/shared.js';
 import { HttpError } from '../standard/http.js';
 import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
-import { saveAdvisories } from './store.js';
+import { hasExploitedCves, saveAdvisories, saveExploitedCves } from './store.js';
 import type { AdvisoryAdapter } from './types.js';
 
 /**
@@ -26,13 +26,20 @@ export function advisoryQueue(db: Db, adapter: AdvisoryAdapter, http: Http, log:
     async handler() {
       try {
         await ensureSource(db, source);
-        const result = await adapter.fetch(http, await readConditional(db, adapter.id));
+        // While the list of exploited CVEs is empty, ask for the whole answer: a 304 would leave it empty.
+        const conditional =
+          adapter.listsExploitedCves && !(await hasExploitedCves(db))
+            ? { etag: null, lastModified: null }
+            : await readConditional(db, adapter.id);
+        const result = await adapter.fetch(http, conditional);
         if (result.notModified) {
           await recordNotModified(db, source);
           log({ event: 'security_not_modified', source: adapter.id });
           return { notModified: true };
         }
         const added = await saveAdvisories(db, adapter.id, result.advisories);
+        // Before recordSuccess: the stored ETag must not skip a list that was not saved.
+        await saveExploitedCves(db, result.exploitedCves ?? []);
         await recordSuccess(db, source, {
           itemCount: result.advisories.length,
           etag: result.etag,
