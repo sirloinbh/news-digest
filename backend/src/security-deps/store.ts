@@ -52,12 +52,21 @@ export async function saveFindings(
   return { added, resolved: resolved.rowCount ?? 0 };
 }
 
-/** The OSV ids that have a finding but no stored details or fixed versions yet, newest findings first. */
-export async function listIdsWithoutDetails(db: Db, limit: number): Promise<string[]> {
+/**
+ * The OSV ids of open findings whose details are to be fetched: first the ones with none yet, newest finding first, then
+ * the ones that have grown old, oldest first. An entry without a rating or a CVE id is read again after a day, because
+ * those are what usually arrive later; the others after a week.
+ */
+export async function listIdsToFetch(db: Db, limit: number): Promise<string[]> {
   const result = await db.query<{ osv_id: string }>(
-    `SELECT f.osv_id FROM dependency_findings f
-      WHERE f.resolved_at IS NULL AND NOT EXISTS (SELECT 1 FROM osv_vulns v WHERE v.osv_id = f.osv_id AND v.fixes IS NOT NULL)
-      GROUP BY f.osv_id ORDER BY max(f.first_seen_at) DESC LIMIT $1`,
+    `SELECT f.osv_id FROM dependency_findings f LEFT JOIN osv_vulns v ON v.osv_id = f.osv_id
+      WHERE f.resolved_at IS NULL
+        AND (v.fixes IS NULL
+             OR v.fetched_at < now() - CASE WHEN v.severity = 'unknown' OR v.cve_id IS NULL
+                                            THEN interval '20 hours' ELSE interval '7 days' END)
+      GROUP BY f.osv_id, v.osv_id
+      ORDER BY (v.fixes IS NULL) DESC, CASE WHEN v.fixes IS NOT NULL THEN v.fetched_at END, max(f.first_seen_at) DESC
+      LIMIT $1`,
     [limit],
   );
   return result.rows.map((row) => row.osv_id);

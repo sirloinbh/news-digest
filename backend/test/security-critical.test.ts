@@ -18,7 +18,7 @@ import {
 } from '../src/security-alerts/critical.js';
 import { chooseFix } from '../src/security-alerts/fix-version.js';
 import { saveAlerts } from '../src/security-alerts/store.js';
-import { saveFindings, saveVuln } from '../src/security-deps/store.js';
+import { listIdsToFetch, saveFindings, saveVuln } from '../src/security-deps/store.js';
 import { cisaKevAdvisories } from '../src/security-feeds/cisa-kev-advisories.js';
 import { advisoryQueue } from '../src/security-feeds/queue.js';
 import { saveAdvisories, saveExploitedCves } from '../src/security-feeds/store.js';
@@ -351,6 +351,50 @@ test('a finding whose CVE is older than the newest 100 known-exploited entries i
     'SELECT count(*)::int AS total FROM security_advisories',
   );
   assert.equal(rows[0].total, 100);
+});
+
+test('old OSV details are fetched again, so a rating or CVE id that comes later is seen', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const ids = ['GHSA-UNRATED', 'GHSA-RATED', 'GHSA-NEW'];
+  await saveFindings(
+    pool,
+    ids.map((osvId) => ({
+      repo: 'sirloinbh/a',
+      package: osvId.toLowerCase(),
+      version: '1.0.0',
+      dev: false,
+      osvId,
+    })),
+    ['sirloinbh/a'],
+    new Date(0),
+  );
+  const vuln = (id: string, severity: 'unknown' | 'high' | 'critical', cveId: string | null) => ({
+    id,
+    summary: id,
+    severity,
+    cveId,
+    aliases: [],
+    fixes: [],
+  });
+  await saveVuln(pool, vuln('GHSA-UNRATED', 'unknown', null));
+  await saveVuln(pool, vuln('GHSA-RATED', 'high', 'CVE-2026-0001'));
+  assert.deepEqual(await listIdsToFetch(pool, 10), ['GHSA-NEW'], 'fresh details are kept');
+  await pool.query("UPDATE osv_vulns SET fetched_at = now() - interval '2 days'");
+  assert.deepEqual(await listIdsToFetch(pool, 10), ['GHSA-NEW', 'GHSA-UNRATED']);
+  await pool.query("UPDATE osv_vulns SET fetched_at = now() - interval '8 days'");
+  assert.deepEqual((await listIdsToFetch(pool, 10)).sort(), [
+    'GHSA-NEW',
+    'GHSA-RATED',
+    'GHSA-UNRATED',
+  ]);
+  assert.deepEqual(await listIdsToFetch(pool, 1), ['GHSA-NEW'], 'missing ones come first');
+  assert.deepEqual(await listCritical(pool), []);
+  await saveVuln(pool, vuln('GHSA-UNRATED', 'critical', 'CVE-2026-0002'));
+  assert.deepEqual(
+    (await listCritical(pool)).map((a) => a.title),
+    ['ghsa-unrated 1.0.0: CVE-2026-0002'],
+  );
 });
 
 test('the critical route lists the open critical findings with their issue drafts', async (t) => {
