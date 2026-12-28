@@ -144,10 +144,7 @@ export async function listCritical(db: Db, onlyNew = true): Promise<CriticalAler
       const fromOsv = (row.osv_fixes ?? [])
         .filter((fix) => fix.name === row.package)
         .map((fix) => fix.fixed);
-      const fix = chooseFix(
-        row.version,
-        fromOsv.length > 0 ? fromOsv : (row.advisory_fixed ?? []),
-      );
+      const fix = chooseFix(row.version, fromOsv.length > 0 ? fromOsv : (row.advisory_fixed ?? []));
       const input: DependencyInput = {
         repo: row.repo,
         package: row.package,
