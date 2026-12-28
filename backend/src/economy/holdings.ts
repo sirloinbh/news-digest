@@ -38,7 +38,7 @@ export function createHoldingsClient(options: {
         {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${options.token}` },
-          body: JSON.stringify({ input: { limit: 200 } }),
+          body: JSON.stringify({ input: { limit: 200 }, actingUser: 'system' }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         },
       );

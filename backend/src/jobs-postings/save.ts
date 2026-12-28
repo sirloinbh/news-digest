@@ -14,7 +14,10 @@ type NewApplication = {
   deadline: string | null;
 };
 type SavedApplication = { applicationId: number; duplicate: boolean };
-export type ApplicationSaver = { save(application: NewApplication): Promise<SavedApplication> };
+/** `actingUser` is the signed-in user's ID; it is absent only when the sign-in is off (local development). */
+export type ApplicationSaver = {
+  save(application: NewApplication, actingUser?: string): Promise<SavedApplication>;
+};
 
 const TIMEOUT_MS = 15_000;
 const answer = z.object({
@@ -33,13 +36,13 @@ export function createApplicationSaver(options: {
 }): ApplicationSaver {
   const fetchImpl = options.fetchImpl ?? fetch;
   return {
-    async save(application) {
+    async save(application, actingUser) {
       const response = await fetchImpl(
         `${options.url.replace(/\/+$/, '')}/api/service/tools/dev_career_portfolio__create_application`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${options.token}` },
-          body: JSON.stringify({ input: application }),
+          body: JSON.stringify({ input: application, actingUser }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         },
       );

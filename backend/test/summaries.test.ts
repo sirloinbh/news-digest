@@ -42,7 +42,9 @@ test('parseSummary accepts JSON inside a code fence, trims tags and refuses an e
 });
 
 test('the shared-ai client sends the bearer token and returns the parsed summary with an estimate', async () => {
-  let seen: { url: string; auth: string | null; body: { context: { app: string } } } | undefined;
+  let seen:
+    | { url: string; auth: string | null; body: { context: { app: string }; actingUser: string } }
+    | undefined;
   const ai = createSharedAi({
     baseUrl: 'http://ai.test/',
     token: 'secret-token',
@@ -66,6 +68,7 @@ test('the shared-ai client sends the bearer token and returns the parsed summary
   assert.equal(seen?.url, 'http://ai.test/api/service/chat');
   assert.equal(seen?.auth, 'Bearer secret-token');
   assert.equal(seen?.body.context.app, 'news-digest');
+  assert.equal(seen?.body.actingUser, 'system');
   assert.equal(result.summary, '요약');
   assert.ok(result.tokens > 0);
 });

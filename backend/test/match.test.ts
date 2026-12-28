@@ -100,7 +100,7 @@ test('the career client calls the two tools with the bearer token and accepts bo
     'http://shared-ai-api:3111/api/service/tools/dev_career_portfolio__list_skills',
   );
   assert.equal(calls[0].auth, 'Bearer SECRET');
-  assert.deepEqual(JSON.parse(calls[0].body), { input: { limit: 200 } });
+  assert.deepEqual(JSON.parse(calls[0].body), { input: { limit: 200 }, actingUser: 'system' });
 });
 
 test('years are skipped when the careers cannot be read, but a skills failure is an error', async () => {
