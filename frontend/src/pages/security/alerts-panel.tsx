@@ -73,10 +73,10 @@ export function AlertsPanel() {
   if (repos.length === 0)
     return (
       notRead || (
-      <EmptyState
-        title="No open security alerts"
-        description="Alerts are read once a day, once the GitHub read token is set."
-      />
+        <EmptyState
+          title="No open security alerts"
+          description="Alerts are read once a day, once the GitHub read token is set."
+        />
       )
     );
   return (

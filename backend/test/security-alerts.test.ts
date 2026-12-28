@@ -271,17 +271,18 @@ test('unread lists are stored per repo, keep their alerts and clear once they ca
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
   const run = (fetchImpl: typeof fetch) =>
-    alertQueue(
-      pool,
-      createAlertReader({ token: 't', fetchImpl }),
-      ['sirloinbh/a'],
-      quiet,
-    ).handler({}, job);
+    alertQueue(pool, createAlertReader({ token: 't', fetchImpl }), ['sirloinbh/a'], quiet).handler(
+      {},
+      job,
+    );
   await run(fixtureFetch().fetchImpl);
   const before = (await readDashboard(pool)).totals;
   await pool.query("UPDATE repo_alerts SET last_seen_at = now() - interval '1 day'");
 
-  await assert.rejects(run(fixtureFetch({ 'secret-scanning/alerts': 403 }).fetchImpl), NonRetryable);
+  await assert.rejects(
+    run(fixtureFetch({ 'secret-scanning/alerts': 403 }).fetchImpl),
+    NonRetryable,
+  );
   let dash = await readDashboard(pool);
   assert.deepEqual(dash.unreadable, [{ repo: 'sirloinbh/a', kinds: ['secret-scanning'] }]);
   assert.equal(dash.totals.critical, before.critical);

@@ -140,7 +140,8 @@ export function createAlertReader(options: {
       const list = async (kind: AlertKind, path: string): Promise<unknown | null> => {
         const answer = await get(`${base}/${path}`);
         // Issues cannot be "off" with a 404 (turned off, they answer 410), so there it means no access.
-        if (answer === 'unreadable' || (answer === 'off' && kind === 'issue')) unreadable.push(kind);
+        if (answer === 'unreadable' || (answer === 'off' && kind === 'issue'))
+          unreadable.push(kind);
         if (typeof answer === 'string') return null;
         read.push(kind);
         return answer.body;
