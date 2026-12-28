@@ -124,6 +124,20 @@ test('the OSV client refuses an answer with a different number of results and re
           summary: 'Prototype  pollution',
           aliases: ['CVE-2026-1111', 'OTHER-1'],
           database_specific: { severity: 'MODERATE' },
+          affected: [
+            {
+              package: { ecosystem: 'npm', name: 'left-pad' },
+              ranges: [
+                { type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.17.1' }] },
+                { type: 'SEMVER', events: [{ introduced: '5.0.0' }, { fixed: '5.2.0' }] },
+                { type: 'GIT', events: [{ introduced: '0' }, { fixed: 'abc123' }] },
+              ],
+            },
+            {
+              package: { ecosystem: 'PyPI', name: 'other' },
+              ranges: [{ type: 'ECOSYSTEM', events: [{ fixed: '1.0.0' }] }],
+            },
+          ],
         }),
         { status: 200 },
       )) as typeof fetch,
@@ -134,6 +148,10 @@ test('the OSV client refuses an answer with a different number of results and re
     severity: 'medium',
     cveId: 'CVE-2026-1111',
     aliases: ['CVE-2026-1111', 'OTHER-1'],
+    fixes: [
+      { name: 'left-pad', fixed: '4.17.1' },
+      { name: 'left-pad', fixed: '5.2.0' },
+    ],
   });
 });
 
@@ -237,6 +255,7 @@ async function ownDatabase(t: TestContext) {
     '003_articles.sql',
     '008_security_advisories.sql',
     '009_dependency_findings.sql',
+    '024_osv_fixes.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
