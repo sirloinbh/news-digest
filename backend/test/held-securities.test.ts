@@ -51,6 +51,10 @@ test('the client calls the read tool with the token in the header and accepts bo
   assert.equal(seen.url, 'http://shared-ai-api:3111/api/service/tools/mock_trading__list_holdings');
   assert.equal((seen.init?.headers as Record<string, string>).authorization, 'Bearer TOKEN');
   assert.ok(!String(seen.init?.body).includes('TOKEN'));
+  assert.deepEqual(JSON.parse(String(seen.init?.body)), {
+    input: { limit: 200 },
+    actingUser: 'system',
+  });
   const flat = createHoldingsClient({
     url: 'http://x',
     token: 't',

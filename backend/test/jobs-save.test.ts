@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 
+import type express from 'express';
 import type { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
@@ -36,7 +37,7 @@ test('the saver calls the create_application tool with the bearer token and read
     postingUrl: 'https://example.com/1',
     deadline: '2026-12-31',
   };
-  assert.deepEqual(await saver.save(posting), { applicationId: 12, duplicate: false });
+  assert.deepEqual(await saver.save(posting, 'user-1'), { applicationId: 12, duplicate: false });
   nested = true;
   assert.deepEqual(await saver.save(posting), { applicationId: 12, duplicate: false });
   assert.equal(
@@ -44,7 +45,7 @@ test('the saver calls the create_application tool with the bearer token and read
     'http://shared-ai-api:3111/api/service/tools/dev_career_portfolio__create_application',
   );
   assert.equal(seen[0].authorization, 'Bearer SECRET');
-  assert.deepEqual(seen[0].body, { input: posting });
+  assert.deepEqual(seen[0].body, { input: posting, actingUser: 'user-1' });
 });
 
 test('a refusal from shared-ai becomes an error without the token', async () => {
@@ -79,8 +80,13 @@ function fakePool(row: Record<string, unknown> | null) {
   return { pool: pool as unknown as Pool, updates };
 }
 
-async function post(pool: Pool, saver: ApplicationSaver | undefined, path: string) {
-  const server = createApp(pool, { applicationSaver: saver }).listen(0, '127.0.0.1');
+async function post(
+  pool: Pool,
+  saver: ApplicationSaver | undefined,
+  path: string,
+  auth?: express.RequestHandler,
+) {
+  const server = createApp(pool, { applicationSaver: saver, auth }).listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', resolve));
   try {
     const response = await fetch(
@@ -122,6 +128,22 @@ test('the save route sends the posting once and remembers the application', asyn
     },
   ]);
   assert.deepEqual(updates, [[5, 9]]);
+});
+
+test('the save route names the signed-in user to shared-ai', async () => {
+  const acting: (string | undefined)[] = [];
+  const saver: ApplicationSaver = {
+    save: (_a, user) => (
+      acting.push(user),
+      Promise.resolve({ applicationId: 9, duplicate: false })
+    ),
+  };
+  const signedIn: express.RequestHandler = (req, _res, next) => {
+    Object.assign(req, { user: { id: 'user-1' } });
+    next();
+  };
+  await post(fakePool(row).pool, saver, '/api/job-postings/5/save', signedIn);
+  assert.deepEqual(acting, ['user-1']);
 });
 
 test('a posting saved before answers with its application and sends nothing', async () => {

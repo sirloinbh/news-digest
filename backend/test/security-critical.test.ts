@@ -16,8 +16,9 @@ import {
   listCritical,
   type NotifyCritical,
 } from '../src/security-alerts/critical.js';
+import { chooseFix } from '../src/security-alerts/fix-version.js';
 import { saveAlerts } from '../src/security-alerts/store.js';
-import { saveFindings, saveVuln } from '../src/security-deps/store.js';
+import { listIdsToFetch, saveFindings, saveVuln } from '../src/security-deps/store.js';
 import { cisaKevAdvisories } from '../src/security-feeds/cisa-kev-advisories.js';
 import { advisoryQueue } from '../src/security-feeds/queue.js';
 import { saveAdvisories, saveExploitedCves } from '../src/security-feeds/store.js';
@@ -59,6 +60,31 @@ test('the dependency issue draft names the repo, package, version and the fix ve
   });
   assert.match(none.body, /No fixed version is listed yet/);
   assert.doesNotMatch(none.body, /known-exploited/);
+});
+
+test('the fix version is the lowest one above the installed version', () => {
+  const fixes = ['4.17.1', '5.2.0'];
+  assert.equal(chooseFix('5.1.0', fixes).fixedVersion, '5.2.0');
+  assert.equal(chooseFix('4.0.0', fixes).fixedVersion, '4.17.1');
+  assert.equal(chooseFix('9.0.0', ['10.0.1', '9.2.3']).fixedVersion, '9.2.3');
+  assert.equal(chooseFix('9.3.0', ['10.0.1', '9.2.3']).fixedVersion, '10.0.1');
+  assert.equal(chooseFix('2.0.0-rc.1', ['2.0.0']).fixedVersion, '2.0.0');
+  assert.equal(chooseFix('2.0.0-rc.2', ['2.0.0-rc.10']).fixedVersion, '2.0.0-rc.10');
+  assert.deepEqual(chooseFix('6.0.0', fixes), { fixedVersion: null, listed: fixes });
+  assert.deepEqual(chooseFix('1.0.0', []), { fixedVersion: null, listed: [] });
+  const draft = dependencyDraft({
+    repo: 'o/r',
+    package: 'x',
+    version: '6.0.0',
+    osvId: 'GHSA-3',
+    cveId: null,
+    summary: '',
+    exploited: false,
+    fixedVersion: null,
+    listedVersions: fixes,
+    url: 'u',
+  });
+  assert.match(draft.body, /Fixed versions listed: 4\.17\.1, 5\.2\.0\./);
 });
 
 test('the alert issue draft never holds a secret value and asks to rotate a leaked secret', () => {
@@ -121,6 +147,7 @@ async function ownDatabase(t: TestContext) {
     '010_repo_alerts.sql',
     '013_critical_notified.sql',
     '023_known_exploited_cves.sql',
+    '024_osv_fixes.sql',
     '025_security_checks.sql',
   ]) {
     await pool.query(
@@ -254,6 +281,31 @@ test('a critical or exploited finding is pushed once; a failed push is tried aga
   );
 });
 
+test('the draft takes the fix from OSV, for the installed release line', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await saveFindings(
+    pool,
+    [{ repo: 'sirloinbh/a', package: 'lines', version: '5.1.0', dev: false, osvId: 'GHSA-OSV' }],
+    ['sirloinbh/a'],
+    new Date(0),
+  );
+  await saveVuln(pool, {
+    id: 'GHSA-OSV',
+    summary: 'Only in OSV',
+    severity: 'critical',
+    cveId: null,
+    aliases: [],
+    fixes: [
+      { name: 'lines', fixed: '4.17.1' },
+      { name: 'lines', fixed: '5.2.0' },
+      { name: 'other', fixed: '5.1.1' },
+    ],
+  });
+  const [alert] = await listCritical(pool);
+  assert.match(alert.draft.body, /Upgrade to 5\.2\.0 or later\./);
+});
+
 test('a finding whose CVE is older than the newest 100 known-exploited entries is critical', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
@@ -300,6 +352,99 @@ test('a finding whose CVE is older than the newest 100 known-exploited entries i
     'SELECT count(*)::int AS total FROM security_advisories',
   );
   assert.equal(rows[0].total, 100);
+});
+
+test('a finding or alert that returns after being resolved is new again; one that stays open is not', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const finding = [
+    { repo: 'sirloinbh/a', package: 'lib', version: '1.0.0', dev: false, osvId: 'GHSA-BACK' },
+  ];
+  const alert = {
+    repo: 'sirloinbh/a',
+    kind: 'dependabot' as const,
+    number: 1,
+    severity: 'critical' as const,
+    title: 'Bad library',
+    location: null,
+    url: 'https://github.com/sirloinbh/a/security/dependabot/1',
+    fixUrl: null,
+    createdAt: new Date('2026-12-01'),
+  };
+  const repos = ['sirloinbh/a'];
+  const read = new Map([['sirloinbh/a', ['dependabot' as const]]]);
+  const later = () => new Date(Date.now() + 60_000);
+  await saveVuln(pool, {
+    id: 'GHSA-BACK',
+    summary: 'Comes back',
+    severity: 'critical',
+    cveId: null,
+    aliases: [],
+  });
+  await saveFindings(pool, finding, repos, new Date(0));
+  await saveAlerts(pool, [alert], read, new Date(0));
+  const sent: string[] = [];
+  const notify: NotifyCritical = (alerts) => {
+    sent.push(...alerts.map((a) => a.kind));
+    return Promise.resolve(alerts);
+  };
+  const run = () => criticalQueue(pool, quiet, notify).handler({}, job);
+  await run();
+  await saveFindings(pool, finding, repos, new Date(0));
+  await saveAlerts(pool, [alert], read, new Date(0));
+  await run();
+  assert.equal(sent.length, 2, 'what stays open is pushed once');
+  await saveFindings(pool, [], repos, later());
+  await saveAlerts(pool, [], read, later());
+  await saveFindings(pool, finding, repos, new Date(0));
+  await saveAlerts(pool, [alert], read, new Date(0));
+  await run();
+  await run();
+  assert.deepEqual(sent, ['dependency', 'alert', 'dependency', 'alert']);
+});
+
+test('old OSV details are fetched again, so a rating or CVE id that comes later is seen', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const ids = ['GHSA-UNRATED', 'GHSA-RATED', 'GHSA-NEW'];
+  await saveFindings(
+    pool,
+    ids.map((osvId) => ({
+      repo: 'sirloinbh/a',
+      package: osvId.toLowerCase(),
+      version: '1.0.0',
+      dev: false,
+      osvId,
+    })),
+    ['sirloinbh/a'],
+    new Date(0),
+  );
+  const vuln = (id: string, severity: 'unknown' | 'high' | 'critical', cveId: string | null) => ({
+    id,
+    summary: id,
+    severity,
+    cveId,
+    aliases: [],
+    fixes: [],
+  });
+  await saveVuln(pool, vuln('GHSA-UNRATED', 'unknown', null));
+  await saveVuln(pool, vuln('GHSA-RATED', 'high', 'CVE-2026-0001'));
+  assert.deepEqual(await listIdsToFetch(pool, 10), ['GHSA-NEW'], 'fresh details are kept');
+  await pool.query("UPDATE osv_vulns SET fetched_at = now() - interval '2 days'");
+  assert.deepEqual(await listIdsToFetch(pool, 10), ['GHSA-NEW', 'GHSA-UNRATED']);
+  await pool.query("UPDATE osv_vulns SET fetched_at = now() - interval '8 days'");
+  assert.deepEqual((await listIdsToFetch(pool, 10)).sort(), [
+    'GHSA-NEW',
+    'GHSA-RATED',
+    'GHSA-UNRATED',
+  ]);
+  assert.deepEqual(await listIdsToFetch(pool, 1), ['GHSA-NEW'], 'missing ones come first');
+  assert.deepEqual(await listCritical(pool), []);
+  await saveVuln(pool, vuln('GHSA-UNRATED', 'critical', 'CVE-2026-0002'));
+  assert.deepEqual(
+    (await listCritical(pool)).map((a) => a.title),
+    ['ghsa-unrated 1.0.0: CVE-2026-0002'],
+  );
 });
 
 test('the critical route lists the open critical findings with their issue drafts', async (t) => {

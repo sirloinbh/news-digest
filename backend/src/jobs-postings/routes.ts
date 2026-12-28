@@ -31,12 +31,17 @@ export function registerJobPostingRoutes(app: express.Express, pool: Db, saver?:
       return void res.json({ applicationId: posting.savedApplicationId, duplicate: true });
     if (!saver)
       throw new HttpError(503, 'Saving needs the shared-ai service token, which is not set yet');
-    const saved = await saver.save({
-      companyName: posting.company.slice(0, 100),
-      position: posting.title.slice(0, 100),
-      postingUrl: posting.url,
-      deadline: posting.deadline,
-    });
+    // shared-ai refuses a user who may not use it, so the draft is never written as somebody else.
+    const { user } = req as express.Request & { user?: { id: string } };
+    const saved = await saver.save(
+      {
+        companyName: posting.company.slice(0, 100),
+        position: posting.title.slice(0, 100),
+        postingUrl: posting.url,
+        deadline: posting.deadline,
+      },
+      user?.id,
+    );
     await markSaved(pool, posting.id, saved.applicationId);
     res.json(saved);
   });

@@ -219,6 +219,8 @@ async function ownDatabase(t: TestContext) {
     '008_security_advisories.sql',
     '010_repo_alerts.sql',
     '022_alert_unreadable.sql',
+    '009_dependency_findings.sql',
+    '013_critical_notified.sql',
     '025_security_checks.sql',
   ]) {
     await pool.query(
