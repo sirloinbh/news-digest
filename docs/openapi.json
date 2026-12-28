@@ -731,7 +731,7 @@
     },
     "/api/security/alerts": {
       "get": {
-        "summary": "Show the open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, and a 30-day trend",
+        "summary": "Show the open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, a 30-day trend, and the lists the token could not read",
         "responses": {
           "200": {
             "description": "OK"
