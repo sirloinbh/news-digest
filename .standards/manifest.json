@@ -1,5 +1,5 @@
 {
-  "centralSha": "0f44e72c35899db94e8a39492c64800aaf83c104",
+  "centralSha": "76a33a7908df7bd128d1f86526e56deb86199c21",
   "profile": "app",
   "project": "news-digest",
   "files": {
@@ -190,7 +190,7 @@
     },
     ".standards/check.mjs": {
       "mode": "full",
-      "sha256": "1c24565c5990711b335f242724ce81c4d7ad056129a87bdb8623c409e78b0688",
+      "sha256": "2419ac455d8db62d8cc33dd9b8a2e19f19619a3fb4f448c7d8651845d811a20b",
       "source": "scripts/standards-check.mjs"
     },
     ".standards/ci-migrate.sh": {
@@ -571,7 +571,7 @@
     },
     "frontend/nginx.conf": {
       "mode": "full",
-      "sha256": "3fe370a2d4a38395c8e41412856c7bed6a8fc757ad92078da4ccc82e12de643e",
+      "sha256": "2d578f7fdd9c5c139f342ad93c0d558f0c2132b579d0baf63bf7cf5994850b3a",
       "source": "templates/app/frontend/nginx.conf.tmpl"
     },
     "frontend/package.json": {
