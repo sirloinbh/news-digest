@@ -1,5 +1,6 @@
 import type { Db } from '../routes/shared.js';
 import { SEVERITIES, type Severity } from '../security-feeds/types.js';
+import { type CheckState, readCheck } from './checks.js';
 import type { AlertKind, RepoAlert } from './github.js';
 
 /**
@@ -106,6 +107,7 @@ export type Dashboard = {
   trend: { day: string; total: number }[];
   /** The alert lists the token could not read, so their alerts are unknown. */
   unreadable: { repo: string; kinds: AlertKind[] }[];
+  check: CheckState;
 };
 
 const RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, unknown: 4 };
@@ -168,5 +170,6 @@ export async function readDashboard(db: Db): Promise<Dashboard> {
   const unreadable = await db.query<{ repo: string; kinds: AlertKind[] }>(
     'SELECT repo, array_agg(kind ORDER BY kind) AS kinds FROM alert_unreadable GROUP BY repo ORDER BY repo',
   );
-  return { totals, repos, trend: trend.rows, unreadable: unreadable.rows };
+  const check = await readCheck(db, 'alerts');
+  return { totals, repos, trend: trend.rows, unreadable: unreadable.rows, check };
 }

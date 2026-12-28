@@ -1,6 +1,7 @@
 import type { Db } from '../routes/shared.js';
 import { HttpError } from '../standard/http.js';
 import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
+import { saveCheck } from './checks.js';
 import type { AlertKind, AlertReader, RepoAlert } from './github.js';
 import { saveAlerts, saveTrend, saveUnreadable } from './store.js';
 
@@ -63,6 +64,11 @@ export function alertQueue(
       const saved = await saveAlerts(db, alerts, readKinds, startedAt);
       await saveUnreadable(db, unreadable, repos);
       await saveTrend(db);
+      await saveCheck(
+        db,
+        'alerts',
+        repos.filter((repo) => !readKinds.has(repo)),
+      );
       const readSomewhere = new Set([...readKinds.values()].flat());
       const denied = [...new Set([...unreadable.values()].flat())].filter(
         (kind) => !readSomewhere.has(kind),

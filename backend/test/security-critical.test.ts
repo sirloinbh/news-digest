@@ -148,6 +148,7 @@ async function ownDatabase(t: TestContext) {
     '013_critical_notified.sql',
     '023_known_exploited_cves.sql',
     '024_osv_fixes.sql',
+    '025_security_checks.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),

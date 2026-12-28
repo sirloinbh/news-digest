@@ -1,4 +1,5 @@
 import type { Db } from '../routes/shared.js';
+import { saveCheck } from '../security-alerts/checks.js';
 import { HttpError } from '../standard/http.js';
 import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
 import type { GithubReader, OsvClient, OsvPackage } from './clients.js';
@@ -65,6 +66,7 @@ export function dependencyQueue(
       }
       const startedAt = new Date();
       const locked = new Map<string, LockedPackage[]>();
+      const unread: string[] = [];
       let lastError: unknown;
       for (const repo of repos) {
         try {
@@ -76,6 +78,7 @@ export function dependencyQueue(
           locked.set(repo, parseLockfile(text));
         } catch (error) {
           lastError = error;
+          unread.push(repo);
           log({
             level: 'error',
             event: 'deps_repo_failed',
@@ -118,6 +121,7 @@ export function dependencyQueue(
           });
         }
       }
+      await saveCheck(db, 'dependencies', unread);
       log({
         event: 'deps_done',
         repos: locked.size,

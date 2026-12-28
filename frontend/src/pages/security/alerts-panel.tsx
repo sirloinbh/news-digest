@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/ui/empty-state';
 import { StatCard } from '../../components/ui/stat-card';
 import { LockedIcon } from '../../lib/icons';
 import { apiKey, useApiQuery } from '../../lib/query';
+import { type CheckState, CheckStatus } from './check-status';
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
 type Severity = (typeof SEVERITIES)[number];
@@ -43,6 +44,7 @@ export type AlertsDashboard = {
   }[];
   trend: { day: string; total: number }[];
   unreadable: { repo: string; kinds: (keyof typeof KIND_LABEL)[] }[];
+  check: CheckState;
 };
 
 const PATH = '/api/security/alerts';
@@ -59,7 +61,8 @@ export function AlertsPanel() {
     return (
       <LoadFailed message={dashboard.error.message} onRetry={() => void dashboard.refetch()} />
     );
-  const { totals, repos, trend, unreadable } = dashboard.data;
+  const { totals, repos, trend, unreadable, check } = dashboard.data;
+  const status = <CheckStatus label="Alert check" check={check} />;
   const notRead = unreadable.length > 0 && (
     <AlertBanner>
       Some alerts could not be read, so they are not counted. Check the GitHub token permissions.
@@ -72,15 +75,20 @@ export function AlertsPanel() {
   );
   if (repos.length === 0)
     return (
-      notRead || (
-        <EmptyState
-          title="No open security alerts"
-          description="Alerts are read once a day, once the GitHub read token is set."
-        />
-      )
+      <div className="flex flex-col gap-3">
+        {status}
+        {notRead ||
+          (check.lastSuccessAt && (
+            <EmptyState
+              title="No open security alerts"
+              description="Alerts are read once a day, once the GitHub read token is set."
+            />
+          ))}
+      </div>
     );
   return (
     <div className="flex flex-col gap-4">
+      {status}
       {notRead}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {SEVERITIES.map((severity) => (
