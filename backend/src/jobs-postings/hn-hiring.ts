@@ -11,6 +11,8 @@ const THREAD_TITLE = /^Ask HN: Who is hiring\?/i;
 const RECENT_SUBMISSIONS = 6;
 const MAX_COMMENTS = 200;
 const FIRST_LINE_MAX = 300;
+/** A post is taken as over after this many days even when no newer thread is found (they are monthly). */
+const MAX_AGE_DAYS = 45;
 
 const ids = z.array(z.number().int()).max(10_000);
 const item = z.object({
@@ -142,8 +144,9 @@ export const hnHiring: PostingAdapter = {
         break;
       }
     }
-    // No thread found is an answer, not an error: nothing is collected and nothing is closed.
-    if (!thread) return { postings: [], complete: false };
+    const tooOld = new Date(Date.now() - MAX_AGE_DAYS * 86_400_000);
+    // No thread found is an answer, not an error: nothing is collected, and only posts that are too old are closed.
+    if (!thread) return { postings: [], complete: false, openSince: tooOld };
     const kids = thread.kids ?? [];
     const postings: Posting[] = [];
     for (const id of kids.slice(0, MAX_COMMENTS)) {
@@ -151,6 +154,8 @@ export const hnHiring: PostingAdapter = {
       const posting = comment ? toPosting(comment) : null;
       if (posting) postings.push(posting);
     }
-    return { postings, complete: kids.length <= MAX_COMMENTS };
+    // A comment is never older than its thread, so this closes the posts of the earlier threads and only those.
+    const openSince = thread.time ? new Date(thread.time * 1000) : tooOld;
+    return { postings, complete: kids.length <= MAX_COMMENTS, openSince };
   },
 };

@@ -10,6 +10,7 @@ import { Pool } from 'pg';
 import { createApp } from '../src/app.js';
 import type { Http, HttpResponse } from '../src/collect/types.js';
 import { seoulDate } from '../src/jobs-postings/filters.js';
+import { hnHiring } from '../src/jobs-postings/hn-hiring.js';
 import { POSTING_ADAPTERS } from '../src/jobs-postings/index.js';
 import { postingQueue } from '../src/jobs-postings/queue.js';
 import { saramin } from '../src/jobs-postings/saramin.js';
@@ -384,6 +385,51 @@ test('a high match outside the filters is not announced, and a source without ke
   await pool.query('UPDATE job_postings SET match_score = 90');
   const high = await listUnnotifiedHighMatches(pool, 70);
   assert.deepEqual(high.map((match) => match.title).sort(), ['Inside', 'Remote']);
+});
+
+test('a new hiring thread closes the posts of the last one, also when it is too long to read in one run', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const base = 'https://hacker-news.firebaseio.com/v0';
+  const day = 86_400;
+  const start = Math.floor(Date.now() / 1000) - 33 * day;
+  // 201 comments, one more than a run reads. Only the first is a match, posted a day after the thread.
+  const thread = (id: number, time: number): Record<string, HttpResponse> => {
+    const kids = Array.from({ length: 201 }, (_, i) => id * 1000 + i);
+    const answers: Record<string, HttpResponse> = {
+      [`${base}/item/${id}.json`]: ok({
+        id,
+        type: 'story',
+        title: 'Ask HN: Who is hiring?',
+        time,
+        kids,
+      }),
+    };
+    for (const kid of kids)
+      answers[`${base}/item/${kid}.json`] = ok({
+        id: kid,
+        time: time + day,
+        text: kid === kids[0] ? `Company ${id} | Engineer | REMOTE` : 'Onsite only',
+      });
+    return answers;
+  };
+  const run = async (submitted: number[], answers: Record<string, HttpResponse>) => {
+    const routes: Record<string, HttpResponse> = {
+      ...answers,
+      [`${base}/user/whoishiring.json`]: ok({ submitted }),
+    };
+    const http: Http = { get: (url) => Promise.resolve(routes[url]) };
+    await postingQueue(pool, hnHiring, http, quiet, {}).handler({}, job);
+  };
+  const titles = async (state: 'open' | 'closed') =>
+    (await listPostings(pool, state)).map((p) => p.company);
+  const last = thread(1, start);
+  await run([1], last);
+  await run([1], last);
+  assert.deepEqual(await titles('open'), ['Company 1']);
+  await run([2, 1], { ...last, ...thread(2, start + 31 * day) });
+  assert.deepEqual(await titles('open'), ['Company 2']);
+  assert.deepEqual(await titles('closed'), ['Company 1']);
 });
 
 test('a posting whose deadline has passed is closed even when the run was incomplete', async (t) => {

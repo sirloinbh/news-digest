@@ -30,13 +30,13 @@ export async function saveFilters(db: Db, filters: Filters): Promise<Filters> {
  * Stores the postings of one source and closes the ones that are gone. A posting is new on its first insert; one that
  * comes back after being closed is opened again. Postings not returned in this run (and not refreshed since
  * `startedAt`) are closed only when the run was `complete` and searched one of the `keywords` that found them; a passed
- * deadline closes a posting either way.
+ * deadline, or a `posted_at` before `openSince`, closes a posting either way.
  */
 export async function savePostings(
   db: Db,
   sourceId: string,
   postings: Posting[],
-  run: { startedAt: Date; complete: boolean; keywords?: string[] },
+  run: { startedAt: Date; complete: boolean; keywords?: string[]; openSince?: Date },
 ): Promise<{ added: number; closed: number }> {
   let added = 0;
   if (postings.length > 0) {
@@ -76,8 +76,15 @@ export async function savePostings(
     `UPDATE job_postings SET closed_at = now()
       WHERE source_id = $1 AND closed_at IS NULL
         AND ((last_seen_at < $2 AND $3::boolean AND (found_by = '[]' OR found_by ?| $4::text[]))
+             OR posted_at < $5::timestamptz
              OR deadline < (now() AT TIME ZONE 'Asia/Seoul')::date)`,
-    [sourceId, run.startedAt.toISOString(), run.complete, run.keywords ?? []],
+    [
+      sourceId,
+      run.startedAt.toISOString(),
+      run.complete,
+      run.keywords ?? [],
+      run.openSince?.toISOString() ?? null,
+    ],
   );
   return { added, closed: closed.rowCount ?? 0 };
 }

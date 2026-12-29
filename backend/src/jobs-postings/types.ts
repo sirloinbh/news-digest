@@ -40,11 +40,12 @@ export type PostingAdapter = {
   needsKeywords: boolean;
   /**
    * Fetches the postings for every keyword. `complete` is false when a source has more postings than one answer
-   * holds, so postings missing from this run are not treated as closed.
+   * holds, so postings missing from this run are not treated as closed. `openSince` closes every posting of the source
+   * that was posted earlier, also after an incomplete run: they are from a list that is over.
    */
   fetch(
     http: Http,
     key: string,
     keywords: string[],
-  ): Promise<{ postings: Posting[]; complete: boolean }>;
+  ): Promise<{ postings: Posting[]; complete: boolean; openSince?: Date }>;
 };
