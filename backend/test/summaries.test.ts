@@ -11,6 +11,7 @@ import {
   LimitReached,
   parseSummary,
   readEvents,
+  ServiceUnavailable,
   type SharedAi,
   SummaryFailed,
 } from '../src/ai/shared-ai.js';
@@ -80,6 +81,25 @@ test('the shared-ai client throws on a non-200 answer', async () => {
     fetchImpl: (async () => new Response('no', { status: 401 })) as typeof fetch,
   });
   await assert.rejects(ai.summarize({ title: 't', url: 'https://a.example', sources: [] }), /401/);
+});
+
+test('the shared-ai client tells an outage apart from a refused request', async () => {
+  const input = { title: 't', url: 'https://a.example', sources: [] };
+  const client = (fetchImpl: () => Promise<Response>) =>
+    createSharedAi({ baseUrl: 'http://ai.test', token: 't', fetchImpl: fetchImpl as typeof fetch });
+  for (const status of [401, 429, 500, 503])
+    await assert.rejects(
+      client(async () => new Response('no', { status })).summarize(input),
+      ServiceUnavailable,
+    );
+  await assert.rejects(
+    client(() => Promise.reject(new TypeError('fetch failed'))).summarize(input),
+    ServiceUnavailable,
+  );
+  await assert.rejects(
+    client(async () => new Response('no', { status: 400 })).summarize(input),
+    (error: unknown) => error instanceof SummaryFailed && error.tokens === 0,
+  );
 });
 
 async function ownDatabase(t: TestContext) {
@@ -170,7 +190,7 @@ test('a run stops when the daily budget is spent, and a failing story does not s
   const failing: SharedAi = {
     summarize(input) {
       return input.title === 'Story 2'
-        ? Promise.reject(new Error('boom'))
+        ? Promise.reject(new SummaryFailed('boom', 0))
         : Promise.resolve({ summary: 's', tags: [], model: 'shared-ai', tokens: 1 });
     },
   };
@@ -223,6 +243,32 @@ test('failed calls count against the budget and a story is tried at most twice a
   // The wasted tokens use up the budget: 800 spent + 1500 reserve does not fit in 2000.
   const result = await summarizeTop(pool, fakeAi(1), { dailyTokens: 2000, log: quiet });
   assert.equal(result.made, 0);
+});
+
+test('an outage of shared-ai stops the run and counts against no story', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  let calls = 0;
+  const down = createSharedAi({
+    baseUrl: 'http://ai.test',
+    token: 't',
+    fetchImpl: (async () => {
+      calls++;
+      return new Response('down', { status: 503 });
+    }) as typeof fetch,
+  });
+  const options = { dailyTokens: 1_000_000, log: quiet };
+  for (let run = 1; run <= 2; run++) {
+    // The error reaches the job runner, which retries it: a 4xx or 5xx `status` on it would decide that instead.
+    await assert.rejects(
+      summarizeTop(pool, down, options),
+      (error: object) => error instanceof ServiceUnavailable && !('status' in error),
+    );
+    assert.equal(calls, run);
+  }
+  assert.equal((await pool.query('SELECT 1 FROM summary_failures')).rowCount, 0);
+  // The same stories get their summary on the first run after the service is back.
+  assert.deepEqual(await summarizeTop(pool, fakeAi(1), options), { made: 4, stopped: 'done' });
 });
 
 test('a story that is merged away during the run does not end it, whether its call succeeds or fails', async (t) => {

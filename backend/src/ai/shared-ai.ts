@@ -24,6 +24,17 @@ export class SummaryFailed extends Error {
   }
 }
 
+/**
+ * shared-ai could not be used at all: unreachable, too slow, busy, or refusing the token. It says nothing about the
+ * story that was asked for, so it must not count against it.
+ */
+export class ServiceUnavailable extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServiceUnavailable';
+  }
+}
+
 export type SharedAi = {
   summarize(input: {
     title: string;
@@ -33,6 +44,8 @@ export type SharedAi = {
 };
 
 const TIMEOUT_MS = 90_000;
+/** Answers that refuse this one request; every other failed answer is about the service. */
+const REFUSED_REQUEST = [400, 413, 422];
 const MODEL_LABEL = 'shared-ai';
 /** Rough estimate for the budget: Korean and English text average about 3 characters a token. */
 const estimateTokens = (text: string) => Math.ceil(text.length / 3);
@@ -96,6 +109,10 @@ export function createSharedAi(options: {
   return {
     async summarize(input) {
       const prompt = summaryPrompt(input);
+      const unreachable = (error: unknown): never => {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new ServiceUnavailable(`shared-ai could not be reached: ${reason}`);
+      };
       const response = await doFetch(`${base}/api/service/chat`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${options.token}` },
@@ -106,9 +123,14 @@ export function createSharedAi(options: {
           actingUser: 'system',
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      if (!response.ok) throw new Error(`shared-ai answered ${response.status}`);
-      const body = await response.text();
+      }).catch(unreachable);
+      if (!response.ok) {
+        const message = `shared-ai answered ${response.status}`;
+        throw REFUSED_REQUEST.includes(response.status)
+          ? new SummaryFailed(message, 0)
+          : new ServiceUnavailable(message);
+      }
+      const body = await response.text().catch(unreachable);
       let answer: string;
       try {
         answer = readEvents(body);
