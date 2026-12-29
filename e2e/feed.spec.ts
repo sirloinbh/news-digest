@@ -63,3 +63,55 @@ for (const size of [
     expect(width).toBeLessThanOrEqual(size.width);
   });
 }
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 1440, height: 900 },
+]) {
+  test(`Mark all as read clears the Unread view and Undo brings it back at ${size.width}px`, async ({
+    page,
+  }) => {
+    let read = false;
+    await page.route(/\/api\/feed\?/, async (route) => {
+      const unreadOnly = new URL(route.request().url()).searchParams.get('unread') === 'true';
+      const items = [1, 2, 3].map((id) => ({
+        id,
+        title: `Unread story ${id}`,
+        url: `https://a.example/${id}`,
+        summary: null,
+        tags: [],
+        sources: ['Hacker News'],
+        hotScore: 1,
+        publishedAt: '2026-12-01T00:00:00Z',
+        read,
+        bookmarked: false,
+        stack: false,
+        held: false,
+      }));
+      await route.fulfill({
+        json: { items: unreadOnly && read ? [] : items, loadedAt: '2026-12-30T00:00:00.000Z' },
+      });
+    });
+    await page.route('**/api/feed/read-all', async (route) => {
+      read = true;
+      await route.fulfill({ json: { count: 3, readAt: '2026-12-30T00:00:05.000Z' } });
+    });
+    await page.route('**/api/feed/read-all/undo', async (route) => {
+      read = false;
+      await route.fulfill({ json: { count: 3 } });
+    });
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await page.getByRole('radio', { name: 'Unread' }).click();
+    await expect(page.getByRole('link', { name: /Unread story 1/ })).toBeVisible();
+    const button = page.getByRole('button', { name: 'Mark all as read' });
+    await button.click();
+    await expect(page.getByText('Marked 3 stories as read')).toBeVisible();
+    await expect(page.getByText('No stories match')).toBeVisible();
+    await expect(button).toBeFocused();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByRole('link', { name: /Unread story 1/ })).toBeVisible();
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBeLessThanOrEqual(size.width);
+  });
+}

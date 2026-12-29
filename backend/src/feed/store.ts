@@ -2,7 +2,7 @@ import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
 import { WINDOW_DAYS } from '../collect/stories.js';
 import { readHeldWords } from '../economy/holdings.js';
 import type { Db } from '../routes/shared.js';
-import { keywordPattern, readSettings } from './settings.js';
+import { type FeedSettings, keywordPattern, readSettings } from './settings.js';
 import { NON_DEV_SOURCES, type Topic, topicSources } from './topics.js';
 
 export type FeedItem = {
@@ -68,28 +68,19 @@ const SCORED = `COALESCE(s.published_at, s.first_seen_at) > now() - interval '${
 /** Escapes `%`, `_` and `\` so a search term is matched literally by ILIKE. */
 const likePattern = (term: string) => `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
+/** What the stack and mute keywords are matched against: the title, the Korean summary and its tags. */
+const TEXT = "(s.title || ' ' || COALESCE(m.summary_ko, '') || ' ' || COALESCE(m.tags::text, ''))";
+
 /**
- * One page of the feed: the hottest stories of a topic, with the summary, the read and bookmark state and the source
- * names. The search matches titles and summaries. `dev` is every story that has an article from a source that no
- * other topic lists; the other topics need an article from one of their sources. Only a search and the bookmarks look
- * at stories older than the scored window.
+ * The conditions that decide which stories a feed list holds, for a query over `stories s`, `story_summaries m` and
+ * `story_state st`. `add` stores a parameter and returns its placeholder.
  */
-export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
-  const params: unknown[] = [];
-  const add = (value: unknown) => {
-    params.push(value);
-    return `$${params.length}`;
-  };
-  const settings = await readSettings(db);
-  const stackPattern = keywordPattern(settings.stack);
+function listConditions(
+  query: Omit<FeedQuery, 'limit' | 'offset'>,
+  settings: FeedSettings,
+  add: (value: unknown) => string,
+): string[] {
   const mutedPattern = keywordPattern(settings.muted);
-  // What the stack and mute keywords are matched against: the title, the Korean summary and its tags.
-  const text =
-    "(s.title || ' ' || COALESCE(m.summary_ko, '') || ' ' || COALESCE(m.tags::text, ''))";
-  const stackTest = stackPattern ? `${text} ~* ${add(stackPattern)}` : 'FALSE';
-  // Holdings matter on the Economy tab only. The words come from my own holdings, so they are plain keywords.
-  const heldPattern = query.topic === 'economy' ? keywordPattern(await readHeldWords(db)) : null;
-  const heldTest = heldPattern ? `${text} ~* ${add(heldPattern)}` : 'FALSE';
   const where: string[] = [];
   if (query.topic === 'dev') {
     where.push(
@@ -118,8 +109,30 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
   }
   if (query.bookmarked) where.push('st.bookmarked_at IS NOT NULL');
   // A muted keyword hides a story everywhere except in the bookmarked view, so a saved story never disappears.
-  else if (mutedPattern) where.push(`NOT (${text} ~* ${add(mutedPattern)})`);
+  else if (mutedPattern) where.push(`NOT (${TEXT} ~* ${add(mutedPattern)})`);
   if (query.unread) where.push('st.read_at IS NULL');
+  return where;
+}
+
+/**
+ * One page of the feed: the hottest stories of a topic, with the summary, the read and bookmark state and the source
+ * names. The search matches titles and summaries. `dev` is every story that has an article from a source that no
+ * other topic lists; the other topics need an article from one of their sources. Only a search and the bookmarks look
+ * at stories older than the scored window.
+ */
+export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
+  const params: unknown[] = [];
+  const add = (value: unknown) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+  const settings = await readSettings(db);
+  const stackPattern = keywordPattern(settings.stack);
+  const stackTest = stackPattern ? `${TEXT} ~* ${add(stackPattern)}` : 'FALSE';
+  // Holdings matter on the Economy tab only. The words come from my own holdings, so they are plain keywords.
+  const heldPattern = query.topic === 'economy' ? keywordPattern(await readHeldWords(db)) : null;
+  const heldTest = heldPattern ? `${TEXT} ~* ${add(heldPattern)}` : 'FALSE';
+  const where = listConditions(query, settings, add);
   const limit = add(query.limit);
   const offset = add(query.offset);
   const result = await db.query<Row>(
@@ -175,4 +188,55 @@ export async function setStoryState(
     );
   }
   return true;
+}
+
+/** The database clock. Read it before a list, so a story that is stored meanwhile counts as newer than that list. */
+export async function feedClock(db: Db): Promise<string> {
+  const result = await db.query<{ now: Date }>('SELECT now() AS now');
+  return result.rows[0].now.toISOString();
+}
+
+/**
+ * Marks every unread story of a topic as read: the ones its list shows on all its pages, first seen up to `loadedAt`,
+ * so a story that came in after the list was loaded stays unread. `readAt` names this change for `undoMarkAllRead`;
+ * it is null when nothing was unread.
+ */
+export async function markAllRead(
+  db: Db,
+  topic: Topic,
+  loadedAt: string,
+): Promise<{ count: number; readAt: string | null }> {
+  const params: unknown[] = [];
+  const add = (value: unknown) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+  const where = listConditions(
+    { topic, q: '', bookmarked: false, unread: true },
+    await readSettings(db),
+    add,
+  );
+  where.push(`s.first_seen_at <= ${add(loadedAt)}::timestamptz`);
+  // Whole milliseconds, because the time goes to the browser and comes back for the undo.
+  const result = await db.query<{ read_at: Date }>(
+    `INSERT INTO story_state (story_id, read_at)
+     SELECT s.id, date_trunc('milliseconds', now())
+       FROM stories s
+       LEFT JOIN story_summaries m ON m.story_id = s.id
+       LEFT JOIN story_state st ON st.story_id = s.id
+      WHERE ${where.join(' AND ')}
+     ON CONFLICT (story_id) DO UPDATE SET read_at = EXCLUDED.read_at WHERE story_state.read_at IS NULL
+     RETURNING read_at`,
+    params,
+  );
+  return { count: result.rows.length, readAt: result.rows[0]?.read_at.toISOString() ?? null };
+}
+
+/** Marks the stories of one `markAllRead` as unread again. A story whose state changed since then is left alone. */
+export async function undoMarkAllRead(db: Db, readAt: string): Promise<{ count: number }> {
+  const result = await db.query(
+    'UPDATE story_state SET read_at = NULL WHERE read_at = $1::timestamptz',
+    [readAt],
+  );
+  return { count: result.rowCount ?? 0 };
 }

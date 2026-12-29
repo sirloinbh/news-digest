@@ -22,6 +22,9 @@ const item = (over: Partial<FeedItem>): FeedItem => ({
   ...over,
 });
 
+const LOADED_AT = '2026-12-30T00:00:00.000Z';
+const READ_AT = '2026-12-30T00:00:05.000Z';
+
 /** `items` answers a feed request; when it throws, the server answers 500. */
 function renderPage(items: (url: string) => FeedItem[], stateStatus = 200) {
   const calls: { url: string; method: string; body?: string }[] = [];
@@ -31,7 +34,7 @@ function renderPage(items: (url: string) => FeedItem[], stateStatus = 200) {
       calls.push({ url, method: init?.method ?? 'GET', body: init?.body as string | undefined });
       const feed = () => {
         try {
-          return { items: items(url) };
+          return { items: items(url), loadedAt: LOADED_AT };
         } catch {
           return null;
         }
@@ -40,9 +43,11 @@ function renderPage(items: (url: string) => FeedItem[], stateStatus = 200) {
         ? { status: 'ok' }
         : url.includes('/api/feed-settings')
           ? { stack: ['react'], muted: ['crypto'] }
-          : url.includes('/state')
-            ? { ok: true }
-            : feed();
+          : url.includes('/read-all')
+            ? { count: 2, readAt: READ_AT }
+            : url.includes('/state')
+              ? { ok: true }
+              : feed();
       if (url.includes('/state') && stateStatus !== 200)
         return Promise.resolve(
           new Response(JSON.stringify({ error: 'No database' }), { status: stateStatus }),
@@ -293,4 +298,59 @@ test('typing a word sends one search, and the old stories stay until the new one
   expect(sawPlaceholder).toBe(false);
   const searches = feedCalls(calls).flatMap((url) => url.searchParams.get('q') ?? []);
   expect(searches).toEqual([word]);
+});
+
+test('Mark all as read clears the unread view of the topic and can be undone', async () => {
+  let read = false;
+  const calls = renderPage((url) => (url.includes('unread=true') && read ? [] : [item({ read })]));
+  await screen.findByText('Rust 2.0 released');
+  fireEvent.click(screen.getByRole('radio', { name: 'Security' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Unread' }));
+  await waitFor(() => expect(calls.some((c) => c.url.includes('unread=true'))).toBe(true));
+  const button = await screen.findByRole('button', { name: 'Mark all as read' });
+  button.focus();
+  read = true;
+  fireEvent.click(button);
+  expect(await screen.findByText('Marked 2 stories as read')).toBeInTheDocument();
+  expect(screen.getByText('No stories match')).toBeInTheDocument();
+  const posts = () => calls.filter((c) => c.method === 'POST');
+  expect(posts()).toEqual([
+    {
+      url: '/api/feed/read-all',
+      method: 'POST',
+      body: JSON.stringify({ topic: 'security', loadedAt: LOADED_AT }),
+    },
+  ]);
+  // The button stays and keeps the focus, but does nothing on an empty list.
+  const after = screen.getByRole('button', { name: 'Mark all as read' });
+  expect(after).toHaveFocus();
+  expect(after).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(after);
+
+  read = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(await screen.findByText('Rust 2.0 released')).toBeInTheDocument();
+  expect(posts().slice(1)).toEqual([
+    {
+      url: '/api/feed/read-all/undo',
+      method: 'POST',
+      body: JSON.stringify({ readAt: READ_AT }),
+    },
+  ]);
+});
+
+test('Mark all as read is not offered for the bookmarks or a search', async () => {
+  renderPage(() => [item({})]);
+  expect(await screen.findByRole('button', { name: 'Mark all as read' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'Bookmarked' }));
+  await screen.findByText('Rust 2.0 released');
+  expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'All' }));
+  await screen.findByRole('button', { name: 'Mark all as read' });
+  fireEvent.change(screen.getByLabelText('Search titles and summaries'), {
+    target: { value: 'rust' },
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument(),
+  );
 });

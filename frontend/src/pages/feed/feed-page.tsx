@@ -26,7 +26,7 @@ import { useNotice } from '../../lib/use-notice';
 import { cn } from '../../lib/utils';
 import { PushControl } from '../push/push-control';
 import { IndicatorsPanel } from './indicators-panel';
-import { FEED_PATH, onOpen, useStoryState } from './story-state';
+import { FEED_PATH, onOpen, useMarkAllRead, useStoryState } from './story-state';
 
 export type FeedItem = {
   id: number;
@@ -45,7 +45,11 @@ export type FeedItem = {
   /** Names a security I hold in mock-trading. */
   held: boolean;
 };
-type FeedAnswer = { items: FeedItem[] };
+type FeedAnswer = {
+  items: FeedItem[];
+  /** The server time just before the list was read; "Mark all as read" leaves later stories alone. */
+  loadedAt: string;
+};
 type FeedSettings = { stack: string[]; muted: string[] };
 
 const SETTINGS_PATH = '/api/feed-settings';
@@ -176,6 +180,37 @@ function useFeed(topic: Topic, view: View, query: string) {
   return { feed, items: [...byId.values()] };
 }
 
+/**
+ * Marks all stories of the topic as read, also the ones on pages that are not loaded yet. It stays on the cleared
+ * Unread view, switched off, so the keyboard focus is not lost.
+ */
+function MarkAllRead({
+  topic,
+  loadedAt,
+  empty,
+}: {
+  topic: Topic;
+  loadedAt: string;
+  empty: boolean;
+}) {
+  const markAll = useMarkAllRead();
+  return (
+    <BusyButton
+      variant="outline"
+      className="self-start"
+      busy={markAll.isPending}
+      busyLabel="Marking"
+      aria-disabled={empty || undefined}
+      onClick={() => {
+        if (!empty) markAll.mutate({ topic, loadedAt });
+      }}
+    >
+      <MailOpenIcon aria-hidden="true" />
+      Mark all as read
+    </BusyButton>
+  );
+}
+
 function Stories({ topic, view, query }: { topic: Topic; view: View; query: string }) {
   const { feed, items } = useFeed(topic, view, query);
   // A failed next page or refresh keeps `data`, so only a first load that failed replaces the list.
@@ -183,19 +218,27 @@ function Stories({ topic, view, query }: { topic: Topic; view: View; query: stri
     return <LoadFailed message={feed.error.message} onRetry={() => void feed.refetch()} />;
   if (!feed.data || (items.length === 0 && feed.isPlaceholderData))
     return <LoadingRegion label="Loading stories" />;
+  // Not for a search or the bookmarks: the action is about the whole topic, which those lists do not show.
+  const markAll = !query && !feed.isPlaceholderData && view !== 'bookmarked' && (
+    <MarkAllRead topic={topic} loadedAt={feed.data.pages[0].loadedAt} empty={items.length === 0} />
+  );
   if (items.length === 0)
     return (
-      <EmptyState
-        title={query || view !== 'all' ? 'No stories match' : 'No stories yet'}
-        description={
-          query || view !== 'all'
-            ? 'Try another search or filter.'
-            : 'Sources are collected every few hours.'
-        }
-      />
+      <div className="flex flex-col gap-3">
+        {view === 'unread' && markAll}
+        <EmptyState
+          title={query || view !== 'all' ? 'No stories match' : 'No stories yet'}
+          description={
+            query || view !== 'all'
+              ? 'Try another search or filter.'
+              : 'Sources are collected every few hours.'
+          }
+        />
+      </div>
     );
   return (
     <div className="flex flex-col gap-3">
+      {markAll}
       {feed.isRefetchError && (
         <LoadFailed
           message={feed.error.message}
