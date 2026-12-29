@@ -1,3 +1,4 @@
+import { AI_BLOCKED_SOURCES } from './sources/economy-news.js';
 import { urlKey } from './url.js';
 
 // Hotness and story grouping (#4). Pure functions: the database side is in stories.ts.
@@ -17,7 +18,10 @@ export type Ranked = {
 /** A story is a group of articles about the same link or the same headline. */
 export type Story = {
   articles: Ranked[];
-  /** The article whose title and link the story shows: the hottest one. */
+  /**
+   * The article whose title and link the story shows: the hottest one. An article from `AI_BLOCKED_SOURCES` leads only
+   * when there is no other: its row is deleted early (retention), and its title must not stay behind on the story.
+   */
   lead: Ranked;
   hotScore: number;
   sourceCount: number;
@@ -119,9 +123,10 @@ export function buildStories(articles: Ranked[], now: Date): Story[] {
     scored.sort((a, b) => b.hot - a.hot || a.article.id - b.article.id);
     const sourceCount = new Set(group.map((a) => a.sourceId)).size;
     const bonus = Math.min(SOURCE_BONUS_CAP, SOURCE_BONUS * (sourceCount - 1));
+    const lead = scored.find(({ article }) => !AI_BLOCKED_SOURCES.includes(article.sourceId));
     return {
       articles: group,
-      lead: scored[0].article,
+      lead: (lead ?? scored[0]).article,
       hotScore: scored[0].hot * (1 + bonus),
       sourceCount,
     };

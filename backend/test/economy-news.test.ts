@@ -16,6 +16,8 @@ import {
   naverNews,
   plainTitle,
 } from '../src/collect/sources/economy-news.js';
+import { saveItems } from '../src/collect/store.js';
+import { refreshStories } from '../src/collect/stories.js';
 import type { Http } from '../src/collect/types.js';
 import { listFeed } from '../src/feed/store.js';
 
@@ -157,6 +159,7 @@ async function ownDatabase(t: TestContext) {
   });
   for (const file of [
     '003_articles.sql',
+    '027_articles_per_source.sql',
     '004_stories.sql',
     '011_summaries.sql',
     '021_summary_failures.sql',
@@ -244,4 +247,48 @@ test('Naver articles older than the retention are deleted after a run, other sou
   // The story that lost its only article is removed by the regrouping that follows every run.
   const stories = await pool.query('SELECT id FROM stories');
   assert.equal(stories.rowCount, 2);
+});
+
+test('a link stored by Naver and then by Hankyung shows both sources and outlives the Naver retention', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const item = (title: string) => ({
+    url: 'https://a.example/rate',
+    title,
+    author: null,
+    publishedAt: new Date(),
+    score: null,
+    comments: null,
+    tags: [],
+  });
+  await saveItems(pool, 'naver-news', [item('Base rate held (Naver copy)')]);
+  await saveItems(pool, 'hankyung-economy', [item('Base rate held')]);
+  await refreshStories(pool);
+  const query = {
+    topic: 'economy' as const,
+    q: '',
+    bookmarked: false,
+    unread: false,
+    limit: 10,
+    offset: 0,
+  };
+  const both = await listFeed(pool, query);
+  assert.equal(both.length, 1);
+  assert.deepEqual(both[0].sources, ['Hankyung', 'Naver']);
+  assert.equal(both[0].title, 'Base rate held');
+  // Naver's terms: the story stays away from the AI tools while it has a Naver article.
+  assert.deepEqual(await listFeed(pool, { ...query, forAi: true }), []);
+
+  await pool.query("UPDATE articles SET first_seen_at = now() - interval '15 days'");
+  const http: Http = {
+    get: () =>
+      Promise.resolve({ status: 200, body: naverBody([]), etag: null, lastModified: null }),
+  };
+  const queue = collectQueue(pool, naverNews({ clientId: 'a', clientSecret: 'b' }), http, quiet);
+  await queue.handler({}, job);
+  const left = await pool.query<{ source_id: string }>('SELECT source_id FROM articles');
+  assert.deepEqual(left.rows, [{ source_id: 'hankyung-economy' }]);
+  const [story] = await listFeed(pool, { ...query, forAi: true });
+  assert.equal(story.title, 'Base rate held');
+  assert.equal(story.sources.length, 1);
 });

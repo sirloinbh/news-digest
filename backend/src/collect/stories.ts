@@ -1,7 +1,7 @@
 import type { Db } from '../routes/shared.js';
 import { buildStories, type Ranked } from './rank.js';
 
-/** Articles older than this are left as they are: their story and score stop changing. */
+/** A story whose articles are all older than this is left as it is: its grouping and score stop changing. */
 const WINDOW_DAYS = 7;
 
 type ArticleRow = {
@@ -17,15 +17,21 @@ type ArticleRow = {
 };
 
 /**
- * Regroups the last week of articles into stories and rescores them. A story keeps its id when any of its articles
+ * Regroups the last week of articles into stories and rescores them. Older articles come along when they share a link
+ * or a story with a recent one, so a link that a second source brings up later joins its story (and its summary) instead
+ * of starting a second one, and a story is never rescored from only some of its articles. A story keeps its id when any of its articles
  * already belonged to one (the lowest id wins when two stories merge), so links to a story stay stable. Stories left
  * without articles are deleted. Safe to run again: the result depends only on the stored articles and the clock.
  */
 export async function refreshStories(db: Db, now = new Date()): Promise<number> {
   const result = await db.query<ArticleRow>(
-    `SELECT id, source_id, url, title, score, comments, published_at, first_seen_at, story_id
+    `WITH recent AS (
+       SELECT url_key, story_id FROM articles WHERE COALESCE(published_at, first_seen_at) > $1::timestamptz
+     )
+     SELECT id, source_id, url, title, score, comments, published_at, first_seen_at, story_id
        FROM articles
-      WHERE COALESCE(published_at, first_seen_at) > $1::timestamptz`,
+      WHERE url_key IN (SELECT url_key FROM recent)
+         OR story_id IN (SELECT story_id FROM recent WHERE story_id IS NOT NULL)`,
     [new Date(now.getTime() - WINDOW_DAYS * 86_400_000).toISOString()],
   );
   if (result.rows.length === 0) return 0;
