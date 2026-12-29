@@ -146,6 +146,43 @@ test('a repeated headline weeks apart stays two stories', () => {
   assert.equal(buildStories([a, b], NOW).length, 2);
 });
 
+test('two CISA entries with the same name and different CVE ids stay two stories', () => {
+  const name = 'Example Router Improper Input Validation Vulnerability';
+  const kev = (id: string, h: number) =>
+    article({
+      sourceId: 'cisa-kev',
+      title: `${id}: ${name}`,
+      url: `https://nvd.example/${id}`,
+      publishedAt: hoursAgo(h),
+    });
+  const [one, two] = [kev('CVE-2026-1111', 1), kev('CVE-2026-2222', 1)];
+  assert.ok(titleSimilarity(one.title, two.title) >= 0.75);
+  assert.equal(buildStories([one, two], NOW).length, 2);
+  // A headline without an id is close to both. It joins one of them and does not link the two.
+  const plain = article({
+    sourceId: 'the-hacker-news',
+    title: name,
+    url: 'https://news.example/router',
+    publishedAt: hoursAgo(2),
+  });
+  assert.ok(titleSimilarity(plain.title, one.title) >= 0.6);
+  for (const order of [
+    [one, plain, two],
+    [two, one, plain],
+  ]) {
+    const stories = buildStories(order, NOW);
+    const holds = (a: Ranked) => stories.find((story) => story.articles.includes(a));
+    assert.notEqual(holds(one), holds(two));
+  }
+  // The same CVE from another source is still one story.
+  const again = article({
+    sourceId: 'bleeping-computer',
+    title: `cve-2026-1111 ${name}`,
+    url: 'https://news.example/cve',
+  });
+  assert.equal(buildStories([one, two, again], NOW).length, 2);
+});
+
 test('the top of a fixture day comes out in the expected order', () => {
   const day = [
     article({

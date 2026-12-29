@@ -1,3 +1,4 @@
+import { extractCveIds } from '../security-feeds/severity.js';
 import { AI_BLOCKED_SOURCES } from './sources/economy-news.js';
 import { urlKey } from './url.js';
 
@@ -105,6 +106,9 @@ function rareWords(titles: Set<string>[]): string[][] {
  * Groups articles by the same link or a near-identical title. A title match counts only when both were published
  * within three days of each other, so a repeated headline months apart stays two stories. The API answers no request
  * while this runs, so a title is only compared with titles that share one of its rare words.
+ *
+ * Titles never join two groups that name different CVE ids: the CISA entries follow a template, so two flaws of one
+ * product read almost the same. The check is on the whole group, so a third title without an id cannot link them.
  */
 function groupArticles(articles: Ranked[]): Ranked[][] {
   const parent = articles.map((_, i) => i);
@@ -121,6 +125,19 @@ function groupArticles(articles: Ranked[]): Ranked[][] {
     else union(i, seen);
   });
   const sorted = articles.map((_, i) => i).sort((a, b) => when(articles[a]) - when(articles[b]));
+  // The CVE ids named in each group, kept on the group's root.
+  const cves = new Map<number, Set<string>>();
+  const addCves = (root: number, ids: Iterable<string>) => {
+    const known = cves.get(root) ?? new Set<string>();
+    for (const id of ids) known.add(id);
+    if (known.size > 0) cves.set(root, known);
+  };
+  articles.forEach((article, i) => addCves(find(i), extractCveIds(article.title)));
+  const otherCve = (a: number, b: number) => {
+    const left = cves.get(find(a));
+    const right = cves.get(find(b));
+    return left !== undefined && right !== undefined && ![...left].some((id) => right.has(id));
+  };
   const titles = articles.map((article) => tokens(article.title));
   const rare = rareWords(titles);
   // Rare word -> the articles seen so far that have it, oldest first.
@@ -138,7 +155,11 @@ function groupArticles(articles: Ranked[]): Ranked[][] {
         const y = others[i];
         if (compared.has(y)) continue;
         compared.add(y);
-        if (find(x) !== find(y) && similarity(titles[x], titles[y]) >= SIMILARITY) union(x, y);
+        if (find(x) === find(y) || similarity(titles[x], titles[y]) < SIMILARITY) continue;
+        if (otherCve(x, y)) continue;
+        const ids = [...(cves.get(find(x)) ?? []), ...(cves.get(find(y)) ?? [])];
+        union(x, y);
+        addCves(find(x), ids);
       }
       others.push(x);
     }
