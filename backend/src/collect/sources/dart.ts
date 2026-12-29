@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../text.js';
 import type { Adapter, Item } from '../types.js';
 
 // Major DART disclosures of listed companies (#29, docs/sources.md: Use with conditions, personal key, title and link
@@ -69,7 +70,7 @@ export function dartDisclosures(key: string, now: () => Date = () => new Date())
         if (!row.stock_code?.trim()) continue; // listed companies only
         items.push({
           url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${encodeURIComponent(row.rcept_no)}`,
-          title: `${row.corp_name} ${row.report_nm}`.replace(/\s+/g, ' ').trim().slice(0, 300),
+          title: clipText(`${row.corp_name} ${row.report_nm}`, 300),
           author: 'DART (Financial Supervisory Service)',
           publishedAt: receivedAt(row.rcept_dt),
           score: null,

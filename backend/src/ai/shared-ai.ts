@@ -1,6 +1,8 @@
 // The shared-ai service caller (docs/adr/0019 in project-standards): `POST /api/service/chat` with the app's bearer
 // token. All Claude use goes through it so shared-ai counts the tokens. Server to server only.
 
+import { clipText } from '../collect/text.js';
+
 export type Fetch = typeof fetch;
 
 type SummaryResult = { summary: string; tags: string[]; model: string };
@@ -77,7 +79,7 @@ export function parseSummary(text: string): { summary: string; tags: string[] } 
     const tags = Array.isArray(value.tags)
       ? value.tags
           .filter((t): t is string => typeof t === 'string')
-          .map((t) => t.toLowerCase().slice(0, 30))
+          .map((t) => clipText(t.toLowerCase(), 30))
           .slice(0, 3)
       : [];
     return { summary: value.summary.trim().slice(0, 600), tags };

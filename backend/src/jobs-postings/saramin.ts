@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../collect/text.js';
 import { seoulDate } from './filters.js';
 import { addFound } from './found-by.js';
 import type { Posting, PostingAdapter } from './types.js';
@@ -59,10 +60,10 @@ function toPosting(job: Job): Posting {
   return {
     externalId: String(job.id),
     url: job.url,
-    title: decode(job.position.title).slice(0, 300),
-    company: decode(job.company.detail.name).slice(0, 120),
-    location: decode(job.position.location?.name ?? '').slice(0, 120) || null,
-    experience: level?.name?.slice(0, 60) ?? null,
+    title: clipText(decode(job.position.title), 300),
+    company: clipText(decode(job.company.detail.name), 120),
+    location: clipText(decode(job.position.location?.name ?? ''), 120) || null,
+    experience: level?.name ? clipText(level.name, 60) : null,
     experienceMin: level?.min === undefined ? null : level.min,
     experienceMax: entry ? 0 : level?.max ? level.max : null,
     deadline: expires ? seoulDate(expires) : null,
@@ -70,7 +71,7 @@ function toPosting(job: Job): Posting {
     // Saramin lists the posting's keywords (often the stack) as one comma-separated string.
     tags: (job.keyword ?? '')
       .split(',')
-      .map((word) => decode(word).trim().toLowerCase())
+      .map((word) => clipText(decode(word), 40).toLowerCase())
       .filter((word) => word.length > 0 && word.length <= 30)
       .slice(0, 8),
   };

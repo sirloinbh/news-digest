@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../text.js';
 import type { Adapter } from '../types.js';
 
 // CISA Known Exploited Vulnerabilities, CC0 (docs/sources.md). The newest entries by date added.
@@ -33,8 +34,10 @@ export const cisaKev: Adapter = {
         const added = v.dateAdded ? new Date(`${v.dateAdded}T00:00:00+09:00`) : null;
         return {
           url: `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(v.cveID)}`,
-          title:
-            `${v.cveID}: ${v.vulnerabilityName ?? [v.vendorProject, v.product].filter(Boolean).join(' ')}`.trim(),
+          title: clipText(
+            `${v.cveID}: ${v.vulnerabilityName ?? [v.vendorProject, v.product].filter(Boolean).join(' ')}`,
+            300,
+          ),
           author: null,
           publishedAt: added && !Number.isNaN(added.getTime()) ? added : null,
           score: null,

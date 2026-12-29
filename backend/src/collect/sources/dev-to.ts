@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../text.js';
 import type { Adapter, Item } from '../types.js';
 
 // The public dev.to (Forem) API, no key for reads (docs/sources.md: Use with conditions): the top articles of the
@@ -28,14 +29,15 @@ export const devTo: Adapter = {
     if (response.status === 304) return { notModified: true };
     const items: Item[] = [];
     for (const a of articles.parse(JSON.parse(response.body)).slice(0, MAX_ITEMS)) {
-      if (!a.title.trim()) continue;
+      const title = clipText(a.title, 300);
+      if (!title) continue;
       const published = a.published_timestamp ? new Date(a.published_timestamp) : null;
-      const tags = Array.isArray(a.tag_list)
-        ? a.tag_list
-        : (a.tag_list ?? '').split(',').map((t) => t.trim());
+      const tags = (Array.isArray(a.tag_list) ? a.tag_list : (a.tag_list ?? '').split(',')).map(
+        (tag) => clipText(tag, 40),
+      );
       items.push({
         url: a.url,
-        title: a.title.trim().slice(0, 300),
+        title,
         author: a.user?.username ?? null,
         publishedAt: published && !Number.isNaN(published.getTime()) ? published : null,
         score: a.public_reactions_count ?? null,

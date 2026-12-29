@@ -1,5 +1,6 @@
 import { XMLParser } from 'fast-xml-parser';
 
+import { clipHtml } from './text.js';
 import type { Item } from './types.js';
 import { cleanUrl } from './url.js';
 
@@ -23,11 +24,7 @@ function text(value: unknown): string {
 }
 
 function plain(value: unknown, max: number): string {
-  return text(value)
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max);
+  return clipHtml(text(value), max);
 }
 
 function date(value: unknown): Date | null {
