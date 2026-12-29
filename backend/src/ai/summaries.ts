@@ -12,6 +12,20 @@ const PER_RUN = 8;
 const MAX_FAILURES_PER_DAY = 2;
 /** Worst case for one call, checked against the budget before it is made. */
 const CALL_RESERVE = 1500;
+const FOREIGN_KEY_VIOLATION = '23503';
+
+/**
+ * Runs an insert that points at a story. Null when the story is gone: the regroup merges and deletes stories while a
+ * summary call is running, and that is no failure.
+ */
+async function unlessStoryGone<T>(insert: Promise<T>): Promise<T | null> {
+  try {
+    return await insert;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === FOREIGN_KEY_VIOLATION) return null;
+    throw error;
+  }
+}
 
 type Candidate = { id: number; url: string; sources: string };
 
@@ -62,20 +76,25 @@ export async function summarizeTop(
     const title = await db.query<{ title: string }>('SELECT title FROM stories WHERE id = $1', [
       story.id,
     ]);
+    // Merged into another story since the list was read: nothing to summarize, so no call is paid for.
+    if (!title.rows[0]) continue;
     try {
       const result = await ai.summarize({
-        title: title.rows[0]?.title ?? '',
+        title: title.rows[0].title,
         url: story.url,
         sources: (story.sources ?? '').split(', ').filter(Boolean),
       });
-      // ON CONFLICT: the same link under another story id was summarized already, so nothing is stored twice.
-      const saved = await db.query(
-        `INSERT INTO story_summaries (story_id, url_key, summary_ko, tags, model, tokens)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6) ON CONFLICT DO NOTHING`,
-        [story.id, key, result.summary, JSON.stringify(result.tags), result.model, result.tokens],
-      );
       spent += result.tokens;
-      if ((saved.rowCount ?? 0) > 0) made++;
+      // ON CONFLICT: the same link under another story id was summarized already, so nothing is stored twice.
+      const saved = await unlessStoryGone(
+        db.query(
+          `INSERT INTO story_summaries (story_id, url_key, summary_ko, tags, model, tokens)
+           VALUES ($1, $2, $3, $4::jsonb, $5, $6) ON CONFLICT DO NOTHING`,
+          [story.id, key, result.summary, JSON.stringify(result.tags), result.model, result.tokens],
+        ),
+      );
+      if (!saved) options.log({ event: 'summary_story_gone', story: story.id });
+      else if ((saved.rowCount ?? 0) > 0) made++;
     } catch (error) {
       if (error instanceof LimitReached) {
         options.log({ level: 'error', event: 'summaries_limit_reached' });
@@ -84,11 +103,13 @@ export async function summarizeTop(
       // One story failing must not stop the rest: remember it (its tokens count against the budget) and go on.
       const tokens = error instanceof SummaryFailed ? error.tokens : 0;
       spent += tokens;
-      await db.query(
-        `INSERT INTO summary_failures (story_id, attempts, tokens) VALUES ($1, 1, $2)
-         ON CONFLICT (story_id, failed_on)
-         DO UPDATE SET attempts = summary_failures.attempts + 1, tokens = summary_failures.tokens + $2`,
-        [story.id, tokens],
+      await unlessStoryGone(
+        db.query(
+          `INSERT INTO summary_failures (story_id, attempts, tokens) VALUES ($1, 1, $2)
+           ON CONFLICT (story_id, failed_on)
+           DO UPDATE SET attempts = summary_failures.attempts + 1, tokens = summary_failures.tokens + $2`,
+          [story.id, tokens],
+        ),
       );
       options.log({
         level: 'error',

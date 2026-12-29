@@ -1,8 +1,13 @@
+import type { Pool } from 'pg';
+
 import type { Db } from '../routes/shared.js';
+import { withTransaction } from '../standard/db.js';
 import { buildStories, type Ranked } from './rank.js';
 
 /** A story whose articles are all older than this is left as it is: its grouping and score stop changing. */
 const WINDOW_DAYS = 7;
+/** The advisory lock of the regroup (the issue that added it): any fixed number no other lock of this app uses. */
+const REGROUP_LOCK = 114;
 
 type ArticleRow = {
   id: number;
@@ -22,8 +27,18 @@ type ArticleRow = {
  * of starting a second one, and a story is never rescored from only some of its articles. A story keeps its id when any of its articles
  * already belonged to one (the lowest id wins when two stories merge), so links to a story stay stable. Stories left
  * without articles are deleted. Safe to run again: the result depends only on the stored articles and the clock.
+ *
+ * Every collector calls this when it finishes, and several finish in the same minute. The whole regroup is one
+ * transaction behind an advisory lock, so a second run waits and then reads what the first one committed.
  */
-export async function refreshStories(db: Db, now = new Date()): Promise<number> {
+export function refreshStories(pool: Pick<Pool, 'connect'>, now = new Date()): Promise<number> {
+  return withTransaction(pool as Pool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock($1)', [REGROUP_LOCK]);
+    return regroup(client, now);
+  });
+}
+
+async function regroup(db: Db, now: Date): Promise<number> {
   const result = await db.query<ArticleRow>(
     `WITH recent AS (
        SELECT url_key, story_id FROM articles WHERE COALESCE(published_at, first_seen_at) > $1::timestamptz
@@ -85,21 +100,22 @@ export async function refreshStories(db: Db, now = new Date()): Promise<number> 
     if (entry.story_id !== null && used.has(entry.story_id)) entry.story_id = null;
     if (entry.story_id !== null) used.add(entry.story_id);
   }
-  for (const entry of plan) {
-    if (entry.story_id !== null) continue;
+  const fresh = plan.filter((entry) => entry.story_id === null);
+  if (fresh.length > 0) {
     const created = await db.query<{ id: number }>(
       `INSERT INTO stories (title, url, hot_score, source_count, published_at, first_seen_at)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [
-        entry.title,
-        entry.url,
-        entry.hot_score,
-        entry.source_count,
-        entry.published_at,
-        entry.first_seen_at,
-      ],
+       SELECT x.title, x.url, x.hot_score, x.source_count, x.published_at, x.first_seen_at
+         FROM ROWS FROM (jsonb_to_recordset($1::jsonb) AS (
+                title text, url text, hot_score double precision, source_count integer,
+                published_at timestamptz, first_seen_at timestamptz)) WITH ORDINALITY
+           AS x(title, url, hot_score, source_count, published_at, first_seen_at, place)
+        ORDER BY x.place
+       RETURNING id`,
+      [JSON.stringify(fresh)],
     );
-    entry.story_id = Number(created.rows[0].id);
+    // The identity values are handed out in ORDER BY order, so the sorted ids line up with `fresh`.
+    const ids = created.rows.map((row) => Number(row.id)).sort((a, b) => a - b);
+    fresh.forEach((entry, i) => (entry.story_id = ids[i]));
   }
   const payload = JSON.stringify(plan);
   await db.query(
@@ -109,7 +125,9 @@ export async function refreshStories(db: Db, now = new Date()): Promise<number> 
        FROM jsonb_to_recordset($1::jsonb) AS x(
          story_id bigint, title text, url text, hot_score double precision, source_count integer,
          published_at timestamptz)
-      WHERE s.id = x.story_id`,
+      WHERE s.id = x.story_id
+        AND (s.title, s.url, s.hot_score, s.source_count, s.published_at)
+            IS DISTINCT FROM (x.title, x.url, x.hot_score, x.source_count, x.published_at)`,
     [payload],
   );
   await db.query(

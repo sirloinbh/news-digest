@@ -1,3 +1,5 @@
+import type { Pool } from 'pg';
+
 import type { Db } from '../routes/shared.js';
 import { HttpError } from '../standard/http.js';
 import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
@@ -18,7 +20,12 @@ const collectQueueName = (adapter: Adapter) => `collect-${adapter.id}`;
  * `sources` row. One source failing never touches another: each has its own queue, retries and dead letters. A 4xx
  * other than 429 and 408 ends the job at once (retrying cannot help); everything else retries with the shared backoff.
  */
-export function collectQueue(db: Db, adapter: Adapter, http: Http, log: JobLog): JobQueue {
+export function collectQueue(
+  db: Db & Pick<Pool, 'connect'>,
+  adapter: Adapter,
+  http: Http,
+  log: JobLog,
+): JobQueue {
   return {
     name: collectQueueName(adapter),
     policy: 'singleton',
