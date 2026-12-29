@@ -163,6 +163,7 @@ async function ownDatabase(t: TestContext) {
     '004_stories.sql',
     '011_summaries.sql',
     '021_summary_failures.sql',
+    '028_summary_usage.sql',
     '014_story_state.sql',
     '017_feed_settings.sql',
     '019_held_securities.sql',

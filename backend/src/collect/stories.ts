@@ -26,7 +26,8 @@ type ArticleRow = {
  * or a story with a recent one, so a link that a second source brings up later joins its story (and its summary) instead
  * of starting a second one, and a story is never rescored from only some of its articles. A story keeps its id when any of its articles
  * already belonged to one (the lowest id wins when two stories merge), so links to a story stay stable. Stories left
- * without articles are deleted. Safe to run again: the result depends only on the stored articles and the clock.
+ * without articles are deleted; the marks and the summary of a merged one move to the story that took its articles.
+ * Safe to run again: the result depends only on the stored articles and the clock.
  *
  * Every collector calls this when it finishes, and several finish in the same minute. The whole regroup is one
  * transaction behind an advisory lock, so a second run waits and then reads what the first one committed.
@@ -137,10 +138,60 @@ async function regroup(db: Db, now: Date): Promise<number> {
       WHERE a.id = member.id::bigint AND a.story_id IS DISTINCT FROM x.story_id`,
     [payload],
   );
+  // Where the articles of each story went. A story that split keeps the first (hottest) one.
+  const movedTo = new Map<number, number>();
+  for (const entry of plan) {
+    for (const id of entry.article_ids) {
+      const from = storyOf.get(id);
+      if (typeof from === 'number' && from !== entry.story_id && !movedTo.has(from))
+        movedTo.set(from, entry.story_id!);
+    }
+  }
+  if (movedTo.size > 0) await keepMergedState(db, movedTo);
   await db.query(
     'DELETE FROM stories s WHERE NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id)',
   );
   return plan.length;
+}
+
+/**
+ * Moves what belongs to a story that is about to be deleted to the story that took its articles: the read and bookmark
+ * marks (the earliest of each) and the summary, when the other story has none. A story that still has articles keeps
+ * its own.
+ */
+async function keepMergedState(db: Db, movedTo: Map<number, number>): Promise<void> {
+  // The lock waits for a bookmark that is being saved right now, so it is copied too.
+  const gone = await db.query<{ id: number }>(
+    `SELECT s.id FROM stories s
+      WHERE s.id = ANY($1::bigint[]) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id)
+      ORDER BY s.id FOR UPDATE`,
+    [[...movedTo.keys()]],
+  );
+  if (gone.rows.length === 0) return;
+  const merged = JSON.stringify(
+    gone.rows.map((row) => ({ old_id: Number(row.id), new_id: movedTo.get(Number(row.id)) })),
+  );
+  await db.query(
+    `INSERT INTO story_state (story_id, read_at, bookmarked_at)
+     SELECT x.new_id, MIN(st.read_at), MIN(st.bookmarked_at)
+       FROM jsonb_to_recordset($1::jsonb) AS x(old_id bigint, new_id bigint)
+       JOIN story_state st ON st.story_id = x.old_id
+      GROUP BY x.new_id
+     ON CONFLICT (story_id) DO UPDATE
+        SET read_at = LEAST(story_state.read_at, EXCLUDED.read_at),
+            bookmarked_at = LEAST(story_state.bookmarked_at, EXCLUDED.bookmarked_at)`,
+    [merged],
+  );
+  await db.query(
+    `UPDATE story_summaries m SET story_id = pick.new_id
+       FROM (SELECT DISTINCT ON (x.new_id) x.new_id, x.old_id
+               FROM jsonb_to_recordset($1::jsonb) AS x(old_id bigint, new_id bigint)
+               JOIN story_summaries old ON old.story_id = x.old_id
+              WHERE NOT EXISTS (SELECT 1 FROM story_summaries own WHERE own.story_id = x.new_id)
+              ORDER BY x.new_id, old.summarized_at, x.old_id) pick
+      WHERE m.story_id = pick.old_id`,
+    [merged],
+  );
 }
 
 export type TopStory = {
