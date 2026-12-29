@@ -145,14 +145,10 @@ test('my repos stand above the advisories, which show 20 rows until expanded', a
   const rows = async () =>
     within(await screen.findByRole('list', { name: 'Advisories' })).getAllByRole('listitem');
   expect(await rows()).toHaveLength(20);
-  const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-  expect(headings).toEqual([
-    'Needs a fix now',
-    'Alerts in my repos',
-    'My repos',
-    'Advisories',
-    'News',
-  ]);
+  const sections = ['Needs a fix now', 'Alerts in my repos', 'My repos', 'Advisories', 'News'];
+  // An empty state has a heading of its own, so only the section names are compared.
+  const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '');
+  expect(headings.filter((name) => sections.includes(name))).toEqual(sections);
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
   expect(await rows()).toHaveLength(40);
   fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
