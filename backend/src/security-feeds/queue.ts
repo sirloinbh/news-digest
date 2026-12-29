@@ -55,8 +55,9 @@ export function advisoryQueue(db: Db, adapter: AdvisoryAdapter, http: Http, log:
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await recordFailure(db, source, message).catch(() => undefined);
+        // A warning: a retry may still work. The job runner writes the error line when the job really fails.
         log({
-          level: 'error',
+          level: 'warn',
           event: 'security_failed',
           source: adapter.id,
           message: message.slice(0, 200),

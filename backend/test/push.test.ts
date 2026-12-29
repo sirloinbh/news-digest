@@ -193,22 +193,28 @@ test('the briefing push names the top story of each topic and opens the briefing
   assert.equal(briefingMessage(briefing()), null);
 });
 
-test('a delivered briefing counts; no device or a failed send is retried; an empty one is not sent', async () => {
+test('a briefing push tells delivered, no device and failed apart, and an empty briefing is not sent', async () => {
   const push = recorder();
   const one = fakePushDb(['https://push.example/a']);
   assert.equal(
     await briefingNotifier(one, 'owner-1', push.send)(briefing({ dev: 'Vite 9' })),
-    true,
+    'delivered',
   );
   assert.equal(push.sent[0]?.payload.url, '/briefing');
   assert.equal(
     await briefingNotifier(fakePushDb([]), 'owner-1', push.send)(briefing({ dev: 'A' })),
-    false,
+    'no-device',
   );
   const down = recorder(() => new Error('down'));
-  assert.equal(await briefingNotifier(one, 'owner-1', down.send)(briefing({ dev: 'A' })), false);
+  assert.equal(await briefingNotifier(one, 'owner-1', down.send)(briefing({ dev: 'A' })), 'failed');
+  const gone = recorder(() => Object.assign(new Error('gone'), { statusCode: 410 }));
+  const old = fakePushDb(['https://push.example/old']);
+  assert.equal(
+    await briefingNotifier(old, 'owner-1', gone.send)(briefing({ dev: 'A' })),
+    'no-device',
+  );
   const before = push.sent.length;
-  assert.equal(await briefingNotifier(one, 'owner-1', push.send)(briefing()), true);
+  assert.equal(await briefingNotifier(one, 'owner-1', push.send)(briefing()), 'delivered');
   assert.equal(push.sent.length, before);
 });
 

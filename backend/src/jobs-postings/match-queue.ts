@@ -63,7 +63,8 @@ export function matchQueue(
         return { scored: matches.length, high: high.length, pushed };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        log({ level: 'error', event: 'jobs_match_failed', message: message.slice(0, 200) });
+        // A warning: a retry may still work. The job runner writes the error line when the job really fails.
+        log({ level: 'warn', event: 'jobs_match_failed', message: message.slice(0, 200) });
         if (
           error instanceof HttpError &&
           error.status >= 400 &&

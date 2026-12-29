@@ -59,8 +59,9 @@ export function postingQueue(
         const raw = error instanceof Error ? error.message : String(error);
         const message = key ? raw.replaceAll(key, '***') : raw;
         await recordFailure(db, source, message).catch(() => undefined);
+        // A warning: a retry may still work. The job runner writes the error line when the job really fails.
         log({
-          level: 'error',
+          level: 'warn',
           event: 'jobs_failed',
           source: adapter.id,
           message: message.slice(0, 200),
