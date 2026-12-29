@@ -73,8 +73,10 @@ function tokens(title: string): Set<string> {
 
 /** Share of words two titles have in common (0 to 1). */
 export function titleSimilarity(a: string, b: string): number {
-  const left = tokens(a);
-  const right = tokens(b);
+  return similarity(tokens(a), tokens(b));
+}
+
+function similarity(left: Set<string>, right: Set<string>): number {
   if (left.size < MIN_TOKENS || right.size < MIN_TOKENS) return 0;
   let shared = 0;
   for (const word of left) if (right.has(word)) shared++;
@@ -82,8 +84,27 @@ export function titleSimilarity(a: string, b: string): number {
 }
 
 /**
+ * For each title, the words that decide which other titles it is compared with. Two titles that reach SIMILARITY share
+ * at least that part of the words of each, so at most a quarter of a title's words are missing from the other one. With
+ * every title's words in one fixed order, the first quarter plus one of both must then have a word in common. The
+ * order is rarest first, so a template or a common word brings few candidates.
+ */
+function rareWords(titles: Set<string>[]): string[][] {
+  const count = new Map<string, number>();
+  for (const words of titles) for (const word of words) count.set(word, (count.get(word) ?? 0) + 1);
+  return titles.map((words) => {
+    if (words.size < MIN_TOKENS) return [];
+    const ordered = [...words].sort(
+      (a, b) => count.get(a)! - count.get(b)! || (a < b ? -1 : a > b ? 1 : 0),
+    );
+    return ordered.slice(0, words.size - Math.ceil(SIMILARITY * words.size) + 1);
+  });
+}
+
+/**
  * Groups articles by the same link or a near-identical title. A title match counts only when both were published
- * within three days of each other, so a repeated headline months apart stays two stories.
+ * within three days of each other, so a repeated headline months apart stays two stories. The API answers no request
+ * while this runs, so a title is only compared with titles that share one of its rare words.
  */
 function groupArticles(articles: Ranked[]): Ranked[][] {
   const parent = articles.map((_, i) => i);
@@ -100,18 +121,34 @@ function groupArticles(articles: Ranked[]): Ranked[][] {
     else union(i, seen);
   });
   const sorted = articles.map((_, i) => i).sort((a, b) => when(articles[a]) - when(articles[b]));
-  for (let x = 0; x < sorted.length; x++) {
-    for (let y = x + 1; y < sorted.length; y++) {
-      const a = articles[sorted[x]];
-      const b = articles[sorted[y]];
-      if (when(b) - when(a) > GROUP_WINDOW_HOURS * HOUR) break;
-      if (titleSimilarity(a.title, b.title) >= SIMILARITY) union(sorted[x], sorted[y]);
+  const titles = articles.map((article) => tokens(article.title));
+  const rare = rareWords(titles);
+  // Rare word -> the articles seen so far that have it, oldest first.
+  const seenWith = new Map<string, number[]>();
+  for (const x of sorted) {
+    const oldest = when(articles[x]) - GROUP_WINDOW_HOURS * HOUR;
+    const compared = new Set<number>();
+    for (const word of rare[x]) {
+      const others = seenWith.get(word);
+      if (!others) {
+        seenWith.set(word, [x]);
+        continue;
+      }
+      for (let i = others.length - 1; i >= 0 && when(articles[others[i]]) >= oldest; i--) {
+        const y = others[i];
+        if (compared.has(y)) continue;
+        compared.add(y);
+        if (find(x) !== find(y) && similarity(titles[x], titles[y]) >= SIMILARITY) union(x, y);
+      }
+      others.push(x);
     }
   }
   const groups = new Map<number, Ranked[]>();
   articles.forEach((article, i) => {
     const root = find(i);
-    groups.set(root, [...(groups.get(root) ?? []), article]);
+    const group = groups.get(root);
+    if (group) group.push(article);
+    else groups.set(root, [article]);
   });
   return [...groups.values()];
 }

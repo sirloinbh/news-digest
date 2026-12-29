@@ -53,7 +53,9 @@ export function collectQueue(
           lastModified: result.lastModified,
         });
         log({ event: 'collect_done', source: adapter.id, fetched: result.items.length, added });
-        // Grouping and scoring never fail the fetch: the items are stored, and the next run regroups them.
+        // Grouping and scoring never fail the fetch: the items are stored, and the next run regroups them. This also runs
+        // when the fetch changed nothing: a story keeps the last score it got when it leaves the 7-day window, so
+        // skipped runs would leave it with a score that is too high for its age.
         await refreshStories(db).catch((error: unknown) =>
           log({
             level: 'error',
