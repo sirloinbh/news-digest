@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import type { Db } from '../routes/shared.js';
 import { HttpError } from '../standard/http.js';
 import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
+import { ensureSource } from './ensure-source.js';
 import {
   readConditional,
   recordFailure,
@@ -34,6 +35,8 @@ export function collectQueue(
     async handler() {
       const source = { id: adapter.id, name: adapter.name };
       try {
+        // The articles point at the source row, so it has to exist before the first save.
+        await ensureSource(db, source);
         const result = await adapter.fetch(http, await readConditional(db, adapter.id));
         if (result.notModified) {
           await recordNotModified(db, source);
