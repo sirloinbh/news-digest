@@ -59,7 +59,7 @@ function CriticalItems({ critical, checks }: Critical) {
       {critical.map((item) => (
         <ListItem key={`${item.kind}-${item.id}`} className="flex-col items-stretch gap-2 py-3">
           <div className="flex flex-wrap items-start gap-2">
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex min-w-0 flex-1 basis-full flex-col gap-1 sm:basis-0">
               <ExternalLink href={item.url}>{item.title}</ExternalLink>
               <p className="text-caption text-muted-foreground">
                 {item.repo.slice(item.repo.indexOf('/') + 1)}

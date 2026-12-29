@@ -97,7 +97,8 @@ test('shows the match score, and asks for the best match first when chosen', asy
   expect(await screen.findByText('Match 85')).toBeInTheDocument();
   expect(screen.getByText('Match 20')).toBeInTheDocument();
   expect(screen.queryByText(/Match null/)).not.toBeInTheDocument();
-  expect(screen.getByText('Match 85')).toHaveAttribute('title', 'Matches your skills: typescript');
+  expect(screen.getByText('Matches your skills: typescript')).toBeInTheDocument();
+  expect(screen.getAllByText(/Matches your skills/)).toHaveLength(1);
   fireEvent.click(screen.getByRole('radio', { name: 'Best match' }));
   await waitFor(() => expect(calls.some((c) => c.url.includes('sort=match'))).toBe(true));
 });

@@ -29,8 +29,8 @@ test.beforeAll(async () => {
     [SOURCE, longWord, 'e2e-phone/' + longWord, longTitle, story.rows[0].id],
   );
   await pool.query(
-    `INSERT INTO job_postings (source_id, external_id, url, title, company, location, experience, posted_at)
-     VALUES ($1, 'phone-1', $2, $3, $4, 'Seoul Gangnam-gu Teheran-ro very long address line', '3 to 5 years', now())`,
+    `INSERT INTO job_postings (source_id, external_id, url, title, company, location, experience, posted_at, match_score, match_skills)
+     VALUES ($1, 'phone-1', $2, $3, $4, 'Seoul Gangnam-gu Teheran-ro very long address line', '3 to 5 years', now(), 85, '["typescript", "node"]'::jsonb)`,
     [
       SOURCE,
       longWord,
@@ -83,5 +83,25 @@ for (const { path, heading } of screens) {
         width,
       );
     expect(outside, 'controls that stick out of the screen').toEqual([]);
+  });
+}
+
+/** The narrowest a title may get. A phone row is about 310px wide inside its padding. */
+const MIN_TITLE_WIDTH = 280;
+
+for (const { path, list, beside } of [
+  // A posting with every badge and the Save button.
+  { path: '/jobs', list: 'Open postings', beside: ['Match 85', 'New', 'Save to applications'] },
+  { path: '/security', list: 'Advisories', beside: ['critical 9.8'] },
+]) {
+  test(`a row of ${list} keeps a readable title next to its badges`, async ({ page }) => {
+    await page.goto(path);
+    const row = page
+      .getByRole('list', { name: list })
+      .getByRole('listitem')
+      .filter({ hasText: longTitle });
+    for (const text of beside) await expect(row.getByText(text, { exact: true })).toBeVisible();
+    const box = await row.getByRole('link').first().boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(MIN_TITLE_WIDTH);
   });
 }

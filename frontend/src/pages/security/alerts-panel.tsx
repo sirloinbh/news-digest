@@ -1,7 +1,8 @@
 import { LineChart } from '../../components/chart/chart';
 import { ExternalLink } from '../../components/external-link/external-link';
-import { List, ListItem } from '../../components/list/list';
+import { List } from '../../components/list/list';
 import { QueryResult } from '../../components/query-result/query-result';
+import { RecordRow } from '../../components/record-row/record-row';
 import { AlertBanner } from '../../components/ui/alert-banner';
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
@@ -127,25 +128,22 @@ function Dashboard({ totals, repos, trend, unreadable, check }: AlertsDashboard)
           </h3>
           <List aria-label={`${short(repo)} open alerts`}>
             {alerts.map((alert) => (
-              <ListItem
+              <RecordRow
                 key={`${alert.kind}-${alert.number}`}
-                className="flex-wrap items-start py-3"
+                aside={
+                  <Badge variant={VARIANT[alert.severity]}>
+                    {alert.severity === 'unknown' ? 'Unrated' : alert.severity}
+                  </Badge>
+                }
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <ExternalLink href={alert.url}>{alert.title}</ExternalLink>
-                  <p className="text-caption text-muted-foreground">
-                    {[KIND_LABEL[alert.kind], alert.location, age(alert.ageDays)]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                  {alert.fixUrl && (
-                    <ExternalLink href={alert.fixUrl}>Fix pull request</ExternalLink>
-                  )}
-                </div>
-                <Badge variant={VARIANT[alert.severity]}>
-                  {alert.severity === 'unknown' ? 'Unrated' : alert.severity}
-                </Badge>
-              </ListItem>
+                <ExternalLink href={alert.url}>{alert.title}</ExternalLink>
+                <p className="text-caption text-muted-foreground">
+                  {[KIND_LABEL[alert.kind], alert.location, age(alert.ageDays)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+                {alert.fixUrl && <ExternalLink href={alert.fixUrl}>Fix pull request</ExternalLink>}
+              </RecordRow>
             ))}
           </List>
         </section>

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 
 import { ExternalLink } from '../../components/external-link/external-link';
-import { List, ListItem } from '../../components/list/list';
+import { List } from '../../components/list/list';
 import { QueryResult } from '../../components/query-result/query-result';
+import { RecordRow } from '../../components/record-row/record-row';
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
 import { SegmentedControl } from '../../components/ui/segmented-control';
@@ -86,39 +87,41 @@ function AdvisoryList({ advisories }: { advisories: Advisory[] }) {
   return (
     <List aria-label="Advisories">
       {advisories.map((advisory) => (
-        <ListItem key={advisory.id} className="flex-wrap items-start py-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <ExternalLink href={advisory.url}>{advisory.title}</ExternalLink>
-            <p className="text-caption text-muted-foreground">
-              {[
-                advisory.cveId ?? advisory.advisoryId,
-                advisory.source,
-                dayOf(advisory.publishedAt),
-              ].join(' · ')}
-            </p>
-            {advisory.packages.length > 0 && (
-              <p className="text-caption text-muted-foreground">
-                {advisory.packages
-                  .slice(0, 3)
-                  .map((p) => `${p.name}${p.fixed ? ` (fixed in ${p.fixed})` : ''}`)
-                  .join(', ')}
-                {advisory.packages.length > 3 ? ` and ${advisory.packages.length - 3} more` : ''}
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-1">
-            <Badge variant={SEVERITY_VARIANT[advisory.severity]}>
-              {advisory.severity === 'unknown' ? 'Severity unknown' : advisory.severity}
-              {advisory.cvss !== null ? ` ${advisory.cvss}` : ''}
-            </Badge>
-            {advisory.exploited && <Badge variant="destructive">Exploited</Badge>}
-            {advisory.affects.map((repo) => (
-              <Badge key={repo} variant="warning">
-                Affects {shortRepo(repo)}
+        <RecordRow
+          key={advisory.id}
+          aside={
+            <>
+              <Badge variant={SEVERITY_VARIANT[advisory.severity]}>
+                {advisory.severity === 'unknown' ? 'Severity unknown' : advisory.severity}
+                {advisory.cvss !== null ? ` ${advisory.cvss}` : ''}
               </Badge>
-            ))}
-          </div>
-        </ListItem>
+              {advisory.exploited && <Badge variant="destructive">Exploited</Badge>}
+              {advisory.affects.map((repo) => (
+                <Badge key={repo} variant="warning">
+                  Affects {shortRepo(repo)}
+                </Badge>
+              ))}
+            </>
+          }
+        >
+          <ExternalLink href={advisory.url}>{advisory.title}</ExternalLink>
+          <p className="text-caption text-muted-foreground">
+            {[
+              advisory.cveId ?? advisory.advisoryId,
+              advisory.source,
+              dayOf(advisory.publishedAt),
+            ].join(' · ')}
+          </p>
+          {advisory.packages.length > 0 && (
+            <p className="text-caption text-muted-foreground">
+              {advisory.packages
+                .slice(0, 3)
+                .map((p) => `${p.name}${p.fixed ? ` (fixed in ${p.fixed})` : ''}`)
+                .join(', ')}
+              {advisory.packages.length > 3 ? ` and ${advisory.packages.length - 3} more` : ''}
+            </p>
+          )}
+        </RecordRow>
       ))}
     </List>
   );
@@ -160,28 +163,27 @@ function RepoList({ repos, check }: DependencyCheck) {
           </h3>
           <List aria-label={`${shortRepo(repo)} findings`}>
             {findings.map((finding) => (
-              <ListItem
+              <RecordRow
                 key={`${finding.package}@${finding.version}/${finding.osvId}`}
-                className="flex-wrap items-start py-3"
+                aside={
+                  <Badge variant={SEVERITY_VARIANT[finding.severity]}>
+                    {finding.severity === 'unknown' ? 'Severity unknown' : finding.severity}
+                  </Badge>
+                }
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <ExternalLink href={finding.url}>
-                    {finding.package} {finding.version}
-                  </ExternalLink>
-                  <p className="text-caption text-muted-foreground">
-                    {[
-                      finding.cveId ?? finding.osvId,
-                      finding.summary,
-                      finding.dev ? 'dev dependency' : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                </div>
-                <Badge variant={SEVERITY_VARIANT[finding.severity]}>
-                  {finding.severity === 'unknown' ? 'Severity unknown' : finding.severity}
-                </Badge>
-              </ListItem>
+                <ExternalLink href={finding.url}>
+                  {finding.package} {finding.version}
+                </ExternalLink>
+                <p className="text-caption text-muted-foreground">
+                  {[
+                    finding.cveId ?? finding.osvId,
+                    finding.summary,
+                    finding.dev ? 'dev dependency' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </RecordRow>
             ))}
           </List>
         </section>
@@ -207,23 +209,22 @@ function NewsList({ news }: { news: News[] }) {
   return (
     <List aria-label="Security news">
       {news.map((article) => (
-        <ListItem key={article.id} className="flex-wrap items-start py-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <ExternalLink href={article.url}>{article.title}</ExternalLink>
-            <p className="text-caption text-muted-foreground">
-              {article.source} · {dayOf(article.publishedAt)}
-            </p>
-          </div>
-          {article.cveIds.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {article.cveIds.slice(0, 3).map((cve) => (
-                <Badge key={cve} variant="outline">
-                  {cve}
-                </Badge>
-              ))}
-            </div>
-          )}
-        </ListItem>
+        <RecordRow
+          key={article.id}
+          aside={
+            article.cveIds.length > 0 &&
+            article.cveIds.slice(0, 3).map((cve) => (
+              <Badge key={cve} variant="outline">
+                {cve}
+              </Badge>
+            ))
+          }
+        >
+          <ExternalLink href={article.url}>{article.title}</ExternalLink>
+          <p className="text-caption text-muted-foreground">
+            {article.source} · {dayOf(article.publishedAt)}
+          </p>
+        </RecordRow>
       ))}
     </List>
   );
