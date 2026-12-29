@@ -10,6 +10,7 @@ import { Pool } from 'pg';
 import { createApp } from '../src/app.js';
 import type { Http, HttpResponse } from '../src/collect/types.js';
 import { matchesFilters, seoulDate } from '../src/jobs-postings/filters.js';
+import { POSTING_ADAPTERS } from '../src/jobs-postings/index.js';
 import { postingQueue } from '../src/jobs-postings/queue.js';
 import { saramin } from '../src/jobs-postings/saramin.js';
 import {
@@ -220,6 +221,25 @@ test('a 4xx ends the job at once, and the key never reaches the stored error', a
     return true;
   });
   assert.ok(queries.some((q) => q.startsWith('INSERT INTO sources')));
+});
+
+test('the key of every posting source reaches the API container and is read from SSM', () => {
+  const root = join(import.meta.dirname, '../..');
+  const compose = readFileSync(join(root, 'compose.yaml'), 'utf8');
+  const example = readFileSync(join(root, '.env.example'), 'utf8').split(/\r?\n/);
+  const names = POSTING_ADAPTERS.flatMap((adapter) => adapter.keyEnv ?? []);
+  assert.ok(names.length > 0);
+  for (const name of names) {
+    assert.ok(compose.includes(`\n      ${name}: \${${name}:-}`), `${name} in compose.yaml`);
+    const line = example.indexOf(`${name}=`);
+    assert.ok(line > 0, `${name} in .env.example`);
+    // The deploy script exports only the keys whose comment line has the tag.
+    assert.match(
+      example[line - 1],
+      /@ssm=\/sirloinbh\/news-digest\/[a-z0-9-]+/,
+      `${name} @ssm tag`,
+    );
+  }
 });
 
 test('each posting source has its own queue name and cron', () => {

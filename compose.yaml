@@ -43,6 +43,9 @@ services:
       # DART disclosures and ECOS indicators for the Economy tab (#29). Empty: that collector is off.
       DART_API_KEY: ${DART_API_KEY:-}
       ECOS_API_KEY: ${ECOS_API_KEY:-}
+      # Job postings from Saramin and Work24 (#16). Empty: that collector skips.
+      SARAMIN_ACCESS_KEY: ${SARAMIN_ACCESS_KEY:-}
+      WORK24_AUTH_KEY: ${WORK24_AUTH_KEY:-}
       NEWS_AI_DAILY_TOKENS: ${NEWS_AI_DAILY_TOKENS:-60000}
       # Morning briefing time (cron, Asia/Seoul, #7). Empty: 07:30.
       BRIEFING_CRON: ${BRIEFING_CRON:-}
