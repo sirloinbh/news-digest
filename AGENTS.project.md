@@ -6,7 +6,7 @@ This file holds rules that apply only to news-digest. The common instructions ar
 
 - Service name: News Digest.
 - Dates are `YYYY-MM-DD`, and the service time zone is `Asia/Seoul`.
-- Validate input on the server too. The source of the input schemas is `shared/contract.ts`.
+- Validate input on the server too. The input schemas live next to their routes in `backend/src` (for example `backend/src/feed/routes.ts`). The app has not adopted `shared/contract.ts`; do not add a second schema source.
 
 ## Work procedure (in addition to the common procedure)
 
