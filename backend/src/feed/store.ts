@@ -31,6 +31,12 @@ export type FeedQuery = {
   offset: number;
   /** The result goes to an AI (shared-ai tools): stories with an article from `AI_BLOCKED_SOURCES` are left out. */
   forAi?: boolean;
+  /**
+   * The result is stored for good (the briefing): stories known only from `AI_BLOCKED_SOURCES` are left out, because
+   * their title and link may be kept for a short time only. With another source the story shows that source's title and
+   * link (rank.ts `lead`), so it stays.
+   */
+  toKeep?: boolean;
 };
 
 type Row = {
@@ -88,6 +94,11 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
   if (query.forAi) {
     where.push(
       `NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id = ANY(${add([...AI_BLOCKED_SOURCES])}::text[]))`,
+    );
+  }
+  if (query.toKeep) {
+    where.push(
+      `EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id <> ALL(${add([...AI_BLOCKED_SOURCES])}::text[]))`,
     );
   }
   if (query.q) {

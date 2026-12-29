@@ -23,7 +23,7 @@ type Row = { day: string; topics: Record<Topic, BriefingStory[]>; notified_at: D
 /** The top stories of every topic right now, hottest first. */
 export async function topStories(
   db: Db,
-  options: { forAi?: boolean } = {},
+  options: { forAi?: boolean; toKeep?: boolean } = {},
 ): Promise<Record<Topic, BriefingStory[]>> {
   const topics = {} as Record<Topic, BriefingStory[]>;
   for (const topic of TOPICS) {
@@ -35,6 +35,7 @@ export async function topStories(
       limit: PER_TOPIC,
       offset: 0,
       forAi: options.forAi,
+      toKeep: options.toKeep,
     });
     topics[topic] = items.map(({ id, title, url, summary, sources }) => ({
       id,
@@ -49,10 +50,11 @@ export async function topStories(
 
 /**
  * Makes today's briefing. A second run on the same day keeps the first one (so the page and the push agree) and only
- * fills it in when it was stored without any story.
+ * fills it in when it was stored without any story. Briefings are never deleted, so a story that only Naver has is not
+ * in one: its title and link may be kept for 14 days only (docs/sources.md).
  */
 export async function makeBriefing(db: Db): Promise<Briefing> {
-  const topics = await topStories(db);
+  const topics = await topStories(db, { toKeep: true });
   await db.query(
     `INSERT INTO briefings (day, topics) VALUES ((now() AT TIME ZONE 'Asia/Seoul')::date, $1::jsonb)
      ON CONFLICT (day) DO NOTHING`,
