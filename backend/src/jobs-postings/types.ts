@@ -17,6 +17,8 @@ export type Posting = {
   postedAt: Date | null;
   /** Stack or topic tags, lower case. Optional: only sources without structured fields fill them. */
   tags?: string[];
+  /** The searched keywords that returned the posting. Not set by a source that is read without keywords. */
+  foundBy?: string[];
 };
 
 export type Filters = {
@@ -33,7 +35,8 @@ export type PostingAdapter = {
   cron: string;
   /** The environment variable that holds the API key, or null when the source needs no key. It is never logged. */
   keyEnv: string | null;
-  /** True when the owner's keywords drive the request and the region and experience filters apply (Saramin, Work24). */
+  /** True when the owner's keywords drive the request (Saramin, Work24). The region and experience filters then apply
+   * when the postings are listed (store.ts), not here: a posting they hide is still listed by the source. */
   needsKeywords: boolean;
   /**
    * Fetches the postings for every keyword. `complete` is false when a source has more postings than one answer

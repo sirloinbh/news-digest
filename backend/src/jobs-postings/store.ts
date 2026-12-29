@@ -29,13 +29,14 @@ export async function saveFilters(db: Db, filters: Filters): Promise<Filters> {
 /**
  * Stores the postings of one source and closes the ones that are gone. A posting is new on its first insert; one that
  * comes back after being closed is opened again. Postings not returned in this run (and not refreshed since
- * `startedAt`) are closed only when the run was `complete`; a passed deadline closes a posting either way.
+ * `startedAt`) are closed only when the run was `complete` and searched one of the `keywords` that found them; a passed
+ * deadline closes a posting either way.
  */
 export async function savePostings(
   db: Db,
   sourceId: string,
   postings: Posting[],
-  run: { startedAt: Date; complete: boolean },
+  run: { startedAt: Date; complete: boolean; keywords?: string[] },
 ): Promise<{ added: number; closed: number }> {
   let added = 0;
   if (postings.length > 0) {
@@ -51,20 +52,21 @@ export async function savePostings(
       deadline: p.deadline,
       posted_at: p.postedAt?.toISOString() ?? null,
       tags: p.tags ?? [],
+      found_by: p.foundBy ?? [],
     }));
     const result = await db.query<{ inserted: boolean }>(
       `INSERT INTO job_postings (source_id, external_id, url, title, company, location, experience,
-                                 experience_min, experience_max, deadline, posted_at, tags)
+                                 experience_min, experience_max, deadline, posted_at, tags, found_by)
        SELECT $1, x.external_id, x.url, x.title, x.company, x.location, x.experience,
-              x.experience_min, x.experience_max, x.deadline, x.posted_at, x.tags
+              x.experience_min, x.experience_max, x.deadline, x.posted_at, x.tags, x.found_by
          FROM jsonb_to_recordset($2::jsonb) AS x(
            external_id text, url text, title text, company text, location text, experience text,
-           experience_min integer, experience_max integer, deadline date, posted_at timestamptz, tags jsonb)
+           experience_min integer, experience_max integer, deadline date, posted_at timestamptz, tags jsonb, found_by jsonb)
        ON CONFLICT (source_id, external_id) DO UPDATE
           SET url = EXCLUDED.url, title = EXCLUDED.title, company = EXCLUDED.company,
               location = EXCLUDED.location, experience = EXCLUDED.experience,
               experience_min = EXCLUDED.experience_min, experience_max = EXCLUDED.experience_max,
-              deadline = EXCLUDED.deadline, tags = EXCLUDED.tags, last_seen_at = now(), closed_at = NULL
+              deadline = EXCLUDED.deadline, tags = EXCLUDED.tags, found_by = EXCLUDED.found_by, last_seen_at = now(), closed_at = NULL
        RETURNING (xmax = 0) AS inserted`,
       [sourceId, JSON.stringify(rows)],
     );
@@ -73,12 +75,24 @@ export async function savePostings(
   const closed = await db.query(
     `UPDATE job_postings SET closed_at = now()
       WHERE source_id = $1 AND closed_at IS NULL
-        AND ((last_seen_at < $2 AND $3::boolean)
+        AND ((last_seen_at < $2 AND $3::boolean AND (found_by = '[]' OR found_by ?| $4::text[]))
              OR deadline < (now() AT TIME ZONE 'Asia/Seoul')::date)`,
-    [sourceId, run.startedAt.toISOString(), run.complete],
+    [sourceId, run.startedAt.toISOString(), run.complete, run.keywords ?? []],
   );
   return { added, closed: closed.rowCount ?? 0 };
 }
+
+/**
+ * The owner's filters `f` on a posting `p`. They hide a posting and never change it, so a changed filter works at once
+ * and can be undone. A posting that does not state its region or experience is shown: hiding it would hide a posting the
+ * owner might want. A posting of a source that is read without keywords (`found_by` is empty) is never hidden.
+ */
+const FROM_FILTERED = `job_postings p JOIN job_filters f ON f.id
+         AND (p.found_by = '[]' OR (
+              p.found_by ?| ARRAY(SELECT jsonb_array_elements_text(f.keywords))
+              AND (f.region IS NULL OR COALESCE(p.location, '') = '' OR strpos(p.location, f.region) > 0)
+              AND (f.experience_years IS NULL
+                   OR f.experience_years BETWEEN COALESCE(p.experience_min, 0) AND COALESCE(p.experience_max, 100))))`;
 
 export type PostingRow = {
   id: number;
@@ -124,7 +138,8 @@ export async function listPostings(
     `SELECT p.id, s.name AS source, p.url, p.title, p.company, p.location, p.experience, p.deadline,
             p.first_seen_at, p.closed_at, p.tags, p.match_score, p.match_skills, p.saved_application_id,
             (p.first_seen_at > now() - interval '2 days') AS is_new
-       FROM job_postings p JOIN sources s ON s.id = p.source_id
+       FROM ${FROM_FILTERED}
+       JOIN sources s ON s.id = p.source_id
       WHERE (p.closed_at IS NULL) = ($1 = 'open')
       ORDER BY CASE WHEN $2 = 'match' THEN p.match_score END DESC NULLS LAST,
                CASE WHEN $1 = 'open' THEN p.first_seen_at ELSE p.closed_at END DESC, p.id DESC
@@ -231,13 +246,13 @@ export async function saveMatches(
 
 export type HighMatch = { id: number; title: string; company: string; url: string; score: number };
 
-/** Open postings seen in the last 3 days with a high score and no delivered push yet. */
+/** Open postings inside the filters, seen in the last 3 days, with a high score and no delivered push yet. */
 export async function listUnnotifiedHighMatches(db: Db, threshold: number): Promise<HighMatch[]> {
   const result = await db.query<HighMatch>(
-    `SELECT id, title, company, url, match_score AS score FROM job_postings
-      WHERE closed_at IS NULL AND notified_at IS NULL AND match_score >= $1
-        AND first_seen_at > now() - interval '3 days'
-      ORDER BY match_score DESC, id LIMIT 20`,
+    `SELECT p.id, p.title, p.company, p.url, p.match_score AS score FROM ${FROM_FILTERED}
+      WHERE p.closed_at IS NULL AND p.notified_at IS NULL AND p.match_score >= $1
+        AND p.first_seen_at > now() - interval '3 days'
+      ORDER BY p.match_score DESC, p.id LIMIT 20`,
     [threshold],
   );
   return result.rows;

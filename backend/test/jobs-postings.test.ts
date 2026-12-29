@@ -9,7 +9,7 @@ import { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
 import type { Http, HttpResponse } from '../src/collect/types.js';
-import { matchesFilters, seoulDate } from '../src/jobs-postings/filters.js';
+import { seoulDate } from '../src/jobs-postings/filters.js';
 import { POSTING_ADAPTERS } from '../src/jobs-postings/index.js';
 import { postingQueue } from '../src/jobs-postings/queue.js';
 import { saramin } from '../src/jobs-postings/saramin.js';
@@ -18,6 +18,7 @@ import {
   listUnnotifiedHighMatches,
   markNotified,
   readFilters,
+  saveFilters,
   saveMatches,
   savePostings,
 } from '../src/jobs-postings/store.js';
@@ -161,27 +162,6 @@ test('seoulDate gives the calendar day in Asia/Seoul', () => {
   assert.equal(seoulDate(1767193200), '2026-01-01');
 });
 
-test('matchesFilters checks region and years, and keeps a posting that does not say', () => {
-  const none = { keywords: ['x'], region: null, experienceYears: null };
-  assert.equal(matchesFilters(posting(), none), true);
-  assert.equal(matchesFilters(posting(), { ...none, region: '서울' }), true);
-  assert.equal(matchesFilters(posting(), { ...none, region: '부산' }), false);
-  assert.equal(matchesFilters(posting({ location: null }), { ...none, region: '부산' }), true);
-  assert.equal(matchesFilters(posting(), { ...none, experienceYears: 2 }), false);
-  assert.equal(matchesFilters(posting(), { ...none, experienceYears: 5 }), true);
-  assert.equal(
-    matchesFilters(posting({ experienceMin: 0, experienceMax: 0 }), {
-      ...none,
-      experienceYears: 3,
-    }),
-    false,
-  );
-  assert.equal(
-    matchesFilters(posting({ experienceMin: null }), { ...none, experienceYears: 1 }),
-    true,
-  );
-});
-
 // A recording stand-in for the database, to test the job without PostgreSQL.
 function fakeDb(filters: unknown) {
   const queries: string[] = [];
@@ -284,6 +264,7 @@ async function ownDatabase(t: TestContext) {
     '006_job_posting_tags.sql',
     '007_job_match.sql',
     '012_job_posting_saved.sql',
+    '030_posting_found_by.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -330,6 +311,79 @@ test('new postings are added once, a missing one is closed, and a returning one 
     { external_id: 'a', open: true },
     { external_id: 'b', open: true },
   ]);
+});
+
+test('the filters hide a posting without closing it, and only a search that found it can close it', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const now = Math.floor(Date.now() / 1000);
+  const row = (id: string, region: string, min: number) => ({
+    id,
+    url: `https://jobs.example/${id}`,
+    company: { detail: { name: 'Acme' } },
+    position: {
+      title: `Role ${id}`,
+      location: { name: region },
+      'experience-level': { code: 2, min, max: 0 },
+    },
+    'expiration-timestamp': now + 30 * 86_400,
+  });
+  const list = (...job: object[]) => ok({ jobs: { total: job.length, job } });
+  const collect = async (routes: Record<string, HttpResponse>) => {
+    await pool.query("UPDATE job_postings SET last_seen_at = now() - interval '1 day'");
+    const queue = postingQueue(pool, saramin, byKeyword(routes), quiet, {
+      SARAMIN_ACCESS_KEY: 'k',
+    });
+    await queue.handler({}, job);
+  };
+  const titles = async (state: 'open' | 'closed') =>
+    (await listPostings(pool, state)).map((p) => p.title).sort();
+  const filters = { keywords: ['node', 'java'], region: null, experienceYears: null };
+  await saveFilters(pool, filters);
+  const both = {
+    node: list(row('1', '서울', 0), row('2', '부산', 5)),
+    java: list(row('2', '부산', 5), row('3', '', 0)),
+  };
+  await collect(both);
+  assert.deepEqual(await titles('open'), ['Role 1', 'Role 2', 'Role 3']);
+
+  // A narrower region hides Role 2 at once, and a complete run does not close it. Role 3 states no region.
+  await saveFilters(pool, { ...filters, region: '서울' });
+  assert.deepEqual(await titles('open'), ['Role 1', 'Role 3']);
+  await collect(both);
+  assert.deepEqual(await titles('open'), ['Role 1', 'Role 3']);
+  assert.deepEqual(await titles('closed'), []);
+  await saveFilters(pool, { ...filters, experienceYears: 3 });
+  assert.deepEqual(await titles('open'), ['Role 1', 'Role 3']);
+  await saveFilters(pool, filters);
+  assert.deepEqual(await titles('open'), ['Role 1', 'Role 2', 'Role 3']);
+
+  // Without "java" nobody asked for Role 3, so its absence says nothing; "node" still finds Role 1 but not Role 2.
+  await saveFilters(pool, { ...filters, keywords: ['node'] });
+  await collect({ node: list(row('1', '서울', 0)) });
+  assert.deepEqual(await titles('open'), ['Role 1']);
+  assert.deepEqual(await titles('closed'), ['Role 2']);
+  await saveFilters(pool, filters);
+  assert.deepEqual(await titles('open'), ['Role 1', 'Role 3']);
+});
+
+test('a high match outside the filters is not announced, and a source without keywords is never hidden', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await saveFilters(pool, { keywords: ['node'], region: '서울', experienceYears: null });
+  await savePostings(
+    pool,
+    's',
+    [
+      posting({ externalId: 'in', title: 'Inside', location: '서울', foundBy: ['node'] }),
+      posting({ externalId: 'out', title: 'Outside', location: '부산', foundBy: ['node'] }),
+      posting({ externalId: 'hn', title: 'Remote', location: 'Remote' }),
+    ],
+    { startedAt: new Date(), complete: false },
+  );
+  await pool.query('UPDATE job_postings SET match_score = 90');
+  const high = await listUnnotifiedHighMatches(pool, 70);
+  assert.deepEqual(high.map((match) => match.title).sort(), ['Inside', 'Remote']);
 });
 
 test('a posting whose deadline has passed is closed even when the run was incomplete', async (t) => {

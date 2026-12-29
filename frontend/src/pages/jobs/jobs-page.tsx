@@ -54,8 +54,9 @@ function FilterForm({ filters }: { filters: JobFilters }) {
   const save = useApiMutation<JobFilters, JobFilters>(
     (body) => ({ path: FILTERS_PATH, method: 'PUT', body }),
     {
-      invalidate: [apiKey(FILTERS_PATH)],
-      onSuccess: () => status('Filters saved. The next daily collection uses them.'),
+      invalidate: [apiKey(FILTERS_PATH), apiKey(POSTINGS_PATH)],
+      onSuccess: () =>
+        status('Filters saved. The list uses them now; new keywords are searched once a day.'),
       onError: error,
     },
   );
@@ -110,6 +111,9 @@ function FilterForm({ filters }: { filters: JobFilters }) {
           />
         </div>
       </div>
+      <p className="text-caption text-muted-foreground">
+        The filters hide postings and do not close them. Hacker News posts are always shown.
+      </p>
       <div className="flex items-center gap-3">
         <BusyButton type="submit" busy={save.isPending} busyLabel="Saving">
           Save filters
@@ -252,7 +256,7 @@ export function JobsPage() {
     <section aria-labelledby="jobs-title" className="flex flex-col gap-4">
       <h1 id="jobs-title">Jobs</h1>
       <p className="text-body text-muted-foreground">
-        New developer postings from Saramin and Work24 (collected with your filters) and remote or
+        New developer postings from Saramin and Work24 (searched with your keywords) and remote or
         Korea posts from the monthly Hacker News hiring thread. Postings that are no longer listed
         or whose deadline has passed are marked closed.
       </p>
