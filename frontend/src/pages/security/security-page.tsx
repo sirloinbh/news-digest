@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List } from '../../components/list/list';
+import { LoadMore } from '../../components/long-list/load-more';
 import { QueryResult } from '../../components/query-result/query-result';
 import { RecordRow } from '../../components/record-row/record-row';
 import { Badge } from '../../components/ui/badge';
@@ -52,6 +53,8 @@ export type News = {
 const ADVISORIES_PATH = '/api/security/advisories';
 const NEWS_PATH = '/api/security/news';
 const DEPENDENCIES_PATH = '/api/security/dependencies';
+/** Advisories shown at first and added by each "Show more"; the server sends up to 200. */
+const ADVISORY_STEP = 20;
 const shortRepo = (repo: string) => repo.slice(repo.indexOf('/') + 1);
 const SEVERITY_VARIANT = {
   critical: 'destructive',
@@ -80,50 +83,61 @@ function Advisories({ filter }: { filter: Filter }) {
 }
 
 function AdvisoryList({ advisories }: { advisories: Advisory[] }) {
+  const [shown, setShown] = useState(ADVISORY_STEP);
   if (advisories.length === 0)
     return (
       <EmptyState title="No advisories yet" description="They are collected every few hours." />
     );
   return (
-    <List aria-label="Advisories">
-      {advisories.map((advisory) => (
-        <RecordRow
-          key={advisory.id}
-          aside={
-            <>
-              <Badge variant={SEVERITY_VARIANT[advisory.severity]}>
-                {advisory.severity === 'unknown' ? 'Severity unknown' : advisory.severity}
-                {advisory.cvss !== null ? ` ${advisory.cvss}` : ''}
-              </Badge>
-              {advisory.exploited && <Badge variant="destructive">Exploited</Badge>}
-              {advisory.affects.map((repo) => (
-                <Badge key={repo} variant="warning">
-                  Affects {shortRepo(repo)}
+    <div className="flex flex-col gap-3">
+      <List aria-label="Advisories">
+        {advisories.slice(0, shown).map((advisory) => (
+          <RecordRow
+            key={advisory.id}
+            aside={
+              <>
+                <Badge variant={SEVERITY_VARIANT[advisory.severity]}>
+                  {advisory.severity === 'unknown' ? 'Severity unknown' : advisory.severity}
+                  {advisory.cvss !== null ? ` ${advisory.cvss}` : ''}
                 </Badge>
-              ))}
-            </>
-          }
-        >
-          <ExternalLink href={advisory.url}>{advisory.title}</ExternalLink>
-          <p className="text-caption text-muted-foreground">
-            {[
-              advisory.cveId ?? advisory.advisoryId,
-              advisory.source,
-              dayOf(advisory.publishedAt),
-            ].join(' · ')}
-          </p>
-          {advisory.packages.length > 0 && (
+                {advisory.exploited && <Badge variant="destructive">Exploited</Badge>}
+                {advisory.affects.map((repo) => (
+                  <Badge key={repo} variant="warning">
+                    Affects {shortRepo(repo)}
+                  </Badge>
+                ))}
+              </>
+            }
+          >
+            <ExternalLink href={advisory.url}>{advisory.title}</ExternalLink>
             <p className="text-caption text-muted-foreground">
-              {advisory.packages
-                .slice(0, 3)
-                .map((p) => `${p.name}${p.fixed ? ` (fixed in ${p.fixed})` : ''}`)
-                .join(', ')}
-              {advisory.packages.length > 3 ? ` and ${advisory.packages.length - 3} more` : ''}
+              {[
+                advisory.cveId ?? advisory.advisoryId,
+                advisory.source,
+                dayOf(advisory.publishedAt),
+              ].join(' · ')}
             </p>
-          )}
-        </RecordRow>
-      ))}
-    </List>
+            {advisory.packages.length > 0 && (
+              <p className="text-caption text-muted-foreground">
+                {advisory.packages
+                  .slice(0, 3)
+                  .map((p) => `${p.name}${p.fixed ? ` (fixed in ${p.fixed})` : ''}`)
+                  .join(', ')}
+                {advisory.packages.length > 3 ? ` and ${advisory.packages.length - 3} more` : ''}
+              </p>
+            )}
+          </RecordRow>
+        ))}
+      </List>
+      {advisories.length > ADVISORY_STEP && (
+        <LoadMore
+          label="Show more"
+          hasMore={shown < advisories.length}
+          loadedCount={advisories.length}
+          onLoadMore={() => setShown(shown + ADVISORY_STEP)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -243,6 +257,8 @@ export function SecurityPage() {
       <CriticalList />
       <h2>Alerts in my repos</h2>
       <AlertsPanel />
+      <h2>My repos</h2>
+      <Dependencies />
       <h2>Advisories</h2>
       <SegmentedControl
         label="Severity"
@@ -250,9 +266,8 @@ export function SecurityPage() {
         onValueChange={setFilter}
         options={SEVERITY_FILTERS}
       />
-      <Advisories filter={filter} />
-      <h2>My repos</h2>
-      <Dependencies />
+      {/* The key starts another severity at its first rows again. */}
+      <Advisories key={filter} filter={filter} />
       <h2>News</h2>
       <SecurityNews />
       <p className="text-caption text-muted-foreground">

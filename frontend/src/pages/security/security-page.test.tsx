@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { type Advisory, type News, SecurityPage } from './security-page';
@@ -129,4 +129,34 @@ test('the severity filter asks the server for one level', async () => {
   expect(await screen.findByText('No known vulnerabilities in my repos')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', { name: 'High' }));
   await waitFor(() => expect(calls.some((url) => url.includes('severity=high'))).toBe(true));
+});
+
+test('my repos stand above the advisories, which show 20 rows until expanded', async () => {
+  const advisories = Array.from({ length: 45 }, (_, i) =>
+    advisory({ id: i + 1, title: `Advisory ${i + 1}` }),
+  );
+  renderPage((url) =>
+    url.includes('/news')
+      ? { news: [] }
+      : url.includes('/dependencies')
+        ? { repos: [] }
+        : { advisories },
+  );
+  const rows = async () =>
+    within(await screen.findByRole('list', { name: 'Advisories' })).getAllByRole('listitem');
+  expect(await rows()).toHaveLength(20);
+  const sections = ['Needs a fix now', 'Alerts in my repos', 'My repos', 'Advisories', 'News'];
+  // An empty state has a heading of its own, so only the section names are compared.
+  const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '');
+  expect(headings.filter((name) => sections.includes(name))).toEqual(sections);
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  expect(await rows()).toHaveLength(40);
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  expect(await rows()).toHaveLength(45);
+  expect(screen.getByText('All 45 loaded')).toBeInTheDocument();
+  // Another severity starts at its first rows, also when its answer is already there.
+  fireEvent.click(screen.getByRole('radio', { name: 'High' }));
+  await waitFor(async () => expect(await rows()).toHaveLength(20));
+  fireEvent.click(screen.getByRole('radio', { name: 'All' }));
+  expect(await rows()).toHaveLength(20);
 });

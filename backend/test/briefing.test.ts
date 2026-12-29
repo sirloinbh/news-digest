@@ -144,6 +144,33 @@ test('the briefing keeps three stories a topic, once a day, and its job pushes o
   assert.equal((await readBriefing(pool, first.day))?.notified, true);
 });
 
+test('a briefing stored without any story is filled in and pushed by a later run that day', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  // No story belongs to a topic while the articles have none.
+  await pool.query('CREATE TABLE kept AS SELECT id, story_id FROM articles');
+  await pool.query('UPDATE articles SET story_id = NULL');
+  const sent: string[] = [];
+  const queue = briefingQueue(pool, quiet, {
+    notify: (briefing) => {
+      const first = briefing.topics.dev[0];
+      if (!first) return Promise.resolve('no-story');
+      sent.push(first.title);
+      return Promise.resolve('delivered');
+    },
+  });
+  const empty = (await queue.handler({}, info)) as { day: string };
+  assert.deepEqual(empty, { day: empty.day, pushed: false, reason: 'no story' });
+  assert.equal((await readBriefing(pool, empty.day))?.notified, false);
+
+  await pool.query('UPDATE articles a SET story_id = k.story_id FROM kept k WHERE k.id = a.id');
+  assert.deepEqual(await queue.handler({}, info), { day: empty.day, pushed: true });
+  assert.deepEqual(sent, ['Story 1']);
+  const filled = (await readBriefing(pool, empty.day))!;
+  assert.equal(filled.topics.dev.length, PER_TOPIC);
+  assert.equal(filled.notified, true);
+});
+
 test('the briefing route and the today_summary tool answer', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);

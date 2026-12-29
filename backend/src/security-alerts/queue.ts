@@ -15,7 +15,7 @@ const final = (error: unknown) =>
  * The daily alert collector (#24): read the open Dependabot, code scanning, secret scanning and type/security issue
  * lists of each repo. A repo that cannot be read keeps its alerts; if none can be read the job fails (ending at once on
  * a 4xx such as a bad token). The kinds the token may not read are stored per repo; a kind that no repo could be read
- * for fails the job after the rest is saved. Without the GitHub token (card #23) the run does nothing and says so in
+ * for fails the job after the rest is saved. A kind with too many pages is saved as far as it was read and resolves nothing. Without the GitHub token (card #23) the run does nothing and says so in
  * the log.
  */
 export function alertQueue(
@@ -38,6 +38,7 @@ export function alertQueue(
       const alerts: RepoAlert[] = [];
       const readKinds = new Map<string, AlertKind[]>();
       const unreadable = new Map<string, AlertKind[]>();
+      const readInPart = new Set<AlertKind>();
       let lastError: unknown;
       for (const repo of repos) {
         try {
@@ -45,6 +46,9 @@ export function alertQueue(
           alerts.push(...result.alerts);
           readKinds.set(repo, result.read);
           unreadable.set(repo, result.unreadable);
+          for (const kind of result.partial) readInPart.add(kind);
+          if (result.partial.length > 0)
+            log({ level: 'warn', event: 'alerts_partial', repo, kinds: result.partial });
           if (result.unreadable.length > 0)
             log({ level: 'error', event: 'alerts_unreadable', repo, kinds: result.unreadable });
         } catch (error) {
@@ -69,7 +73,7 @@ export function alertQueue(
         'alerts',
         repos.filter((repo) => !readKinds.has(repo)),
       );
-      const readSomewhere = new Set([...readKinds.values()].flat());
+      const readSomewhere = new Set([...readInPart, ...[...readKinds.values()].flat()]);
       const denied = [...new Set([...unreadable.values()].flat())].filter(
         (kind) => !readSomewhere.has(kind),
       );

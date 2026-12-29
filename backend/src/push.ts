@@ -147,8 +147,8 @@ export function briefingMessage(briefing: Briefing): PushMessage | null {
 }
 
 /**
- * Delivers the briefing push; one device that received it is enough. A briefing with no story has nothing to say, so it
- * counts as delivered and is not retried all morning. With no subscribed device (or only ones the push service no
+ * Delivers the briefing push; one device that received it is enough. A briefing with no story has nothing to say, so
+ * nothing is sent. With no subscribed device (or only ones the push service no
  * longer knows) there is nobody to retry for.
  */
 export function briefingNotifier(
@@ -159,7 +159,7 @@ export function briefingNotifier(
 ): NotifyBriefing {
   return async (briefing) => {
     const message = briefingMessage(briefing);
-    if (!message) return 'delivered';
+    if (!message) return 'no-story';
     const result = await sendToUser(db, ownerUserId, send, message, { log });
     if (result.sent > 0) return 'delivered';
     return result.failed > 0 ? 'failed' : 'no-device';

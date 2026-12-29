@@ -18,6 +18,8 @@ import {
 // screen first) or the server has no VAPID keys yet, so it never shows a button that cannot work.
 type State = { status: 'hidden' } | { status: 'ready'; publicKey: string; subscribed: boolean };
 
+const devices = (count: number) => `${count} ${count === 1 ? 'device' : 'devices'}`;
+
 export function PushControl() {
   const [state, setState] = useState<State>({ status: 'hidden' });
   const [busy, setBusy] = useState(false);
@@ -66,8 +68,17 @@ export function PushControl() {
   const sendTest = async () => {
     setBusy(true);
     try {
-      await sendTestPush();
-      toast.success('A test notification was sent');
+      const { sent, removed, failed } = await sendTestPush();
+      const missed = removed + failed;
+      if (sent === 0)
+        toast.error(
+          'The test notification could not be delivered. Turn notifications off and on again.',
+        );
+      else if (missed > 0)
+        toast.error(
+          `Sent to ${devices(sent)}, but ${devices(missed)} could not be reached. If this one got nothing, turn notifications off and on again.`,
+        );
+      else toast.success('A test notification was sent');
     } catch {
       toast.error('Could not send the test notification.');
     } finally {

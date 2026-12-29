@@ -151,6 +151,70 @@ test('a rate limit throws a retryable error', async () => {
     );
 });
 
+/**
+ * Answers the Dependabot list in pages of 100 with GitHub's Link header, and the other lists with nothing. `moved` rows
+ * at the end of a page come again on the next one.
+ */
+function pagedFetch(total: number, { nextHost = 'https://api.github.com', moved = 0 } = {}) {
+  const seen: string[] = [];
+  const fetchImpl = (async (url: string) => {
+    if (!url.includes('/dependabot/alerts')) return new Response('[]', { status: 200 });
+    seen.push(url);
+    const page = Number(new URL(url).searchParams.get('page') ?? 1);
+    const rows = Array.from({ length: Math.min(100, total - (page - 1) * 100) }, (_, i) => ({
+      number: (page - 1) * (100 - moved) + i + 1,
+      html_url: 'https://github.com/o/r/security/dependabot/1',
+      created_at: stamp,
+      security_advisory: { summary: 'Prototype pollution', severity: 'high' },
+      dependency: { package: { name: 'left-pad' } },
+    }));
+    const link = (to: number, rel: string) =>
+      `<${nextHost}/repositories/1/dependabot/alerts?state=open&per_page=100&page=${to}>; rel="${rel}"`;
+    const links = [
+      ...(page > 1 ? [link(page - 1, 'prev')] : []),
+      ...(page * 100 < total ? [link(page + 1, 'next')] : []),
+    ];
+    return new Response(JSON.stringify(rows), { status: 200, headers: { link: links.join(', ') } });
+  }) as typeof fetch;
+  return { seen, fetchImpl };
+}
+
+test('the alert reader follows the pages, and a list past the page limit is partial', async () => {
+  const two = pagedFetch(150);
+  const all = await createAlertReader({ token: 't', fetchImpl: two.fetchImpl }).readAlerts('o/r');
+  assert.equal(new Set(all.alerts.map((a) => a.number)).size, 150);
+  assert.equal(two.seen.length, 2);
+  assert.ok(all.read.includes('dependabot'));
+  assert.deepEqual(all.partial, []);
+
+  const shifted = pagedFetch(150, { moved: 1 });
+  const once = await createAlertReader({ token: 't', fetchImpl: shifted.fetchImpl }).readAlerts(
+    'o/r',
+  );
+  const numbers = once.alerts.map((a) => a.number);
+  assert.equal(numbers.length, 149);
+  assert.equal(new Set(numbers).size, 149);
+
+  const many = pagedFetch(1001);
+  const cut = await createAlertReader({ token: 't', fetchImpl: many.fetchImpl }).readAlerts('o/r');
+  assert.equal(cut.alerts.length, 1000);
+  assert.equal(many.seen.length, 10);
+  assert.deepEqual(cut.read, ['code-scanning', 'secret-scanning', 'issue']);
+  assert.deepEqual(cut.partial, ['dependabot']);
+  assert.deepEqual(cut.unreadable, []);
+});
+
+test('the token is not sent to a next page on another host', async () => {
+  const { seen, fetchImpl } = pagedFetch(150, {
+    nextHost: 'https://api.github.com.evil.example',
+  });
+  await assert.rejects(
+    createAlertReader({ token: 't', fetchImpl }).readAlerts('o/r'),
+    /another host/,
+  );
+  assert.equal(seen.length, 1);
+});
+
 // A database that only records, for the job rules.
 const fakeDb = () => ({ query: async () => ({ rows: [], rowCount: 0 }) }) as never;
 
@@ -158,14 +222,24 @@ test('a kind that no repo can be read for fails the job; one repo that reads it 
   const reader = (denied: string[]): AlertReader => ({
     readAlerts: async (repo) =>
       denied.includes(repo)
-        ? { alerts: [], read: ['issue'], unreadable: ['dependabot'] }
-        : { alerts: [], read: ['issue', 'dependabot'], unreadable: [] },
+        ? { alerts: [], read: ['issue'], unreadable: ['dependabot'], partial: [] }
+        : { alerts: [], read: ['issue', 'dependabot'], unreadable: [], partial: [] },
   });
   await assert.rejects(
     alertQueue(fakeDb(), reader(['o/a', 'o/b']), ['o/a', 'o/b'], quiet).handler({}, job),
     (e) => e instanceof NonRetryable && /cannot read: dependabot/.test(e.message),
   );
   await alertQueue(fakeDb(), reader(['o/a']), ['o/a', 'o/b'], quiet).handler({}, job);
+});
+
+test('a kind read in part in one repo and denied in another does not fail the job', async () => {
+  const reader: AlertReader = {
+    readAlerts: async (repo) =>
+      repo === 'o/a'
+        ? { alerts: [], read: ['issue'], unreadable: [], partial: ['dependabot'] }
+        : { alerts: [], read: ['issue'], unreadable: ['dependabot'], partial: [] },
+  };
+  await alertQueue(fakeDb(), reader, ['o/a', 'o/b'], quiet).handler({}, job);
 });
 
 test('without the GitHub token the alert collector does nothing', async () => {
@@ -271,6 +345,28 @@ test('the dashboard shows open alerts by repo and severity, resolves fixed ones,
   assert.equal(dash.trend[0].total, 3);
 });
 
+test('open alerts past the first page, or past the page limit, are not resolved', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const run = async (total: number) => {
+    await pool.query("UPDATE repo_alerts SET last_seen_at = now() - interval '1 day'");
+    return (await alertQueue(
+      pool,
+      createAlertReader({ token: 't', fetchImpl: pagedFetch(total).fetchImpl }),
+      ['sirloinbh/a'],
+      quiet,
+    ).handler({}, job)) as { added: number; resolved: number };
+  };
+  const counts = ({ added, resolved }: { added: number; resolved: number }) => [added, resolved];
+  assert.deepEqual(counts(await run(150)), [150, 0]);
+  assert.deepEqual(counts(await run(150)), [0, 0]);
+  // 1001 open: 1000 are read, and the one that is missing says nothing about the stored ones.
+  await pool.query('UPDATE repo_alerts SET number = 5000 WHERE number = 150');
+  assert.deepEqual(counts(await run(1001)), [851, 0]);
+  // Once the list is complete again, what is gone is resolved.
+  assert.deepEqual(counts(await run(150)), [0, 851]);
+});
+
 test('unread lists are stored per repo, keep their alerts and clear once they can be read', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
@@ -322,7 +418,7 @@ test('the alerts check is recorded with the repos it could not read, and not whe
     readAlerts: (repo) =>
       failing.includes(repo)
         ? Promise.reject(new HttpError(503, 'busy'))
-        : Promise.resolve({ alerts: [], read: ['dependabot'], unreadable: [] }),
+        : Promise.resolve({ alerts: [], read: ['dependabot'], unreadable: [], partial: [] }),
   });
   const repos = ['sirloinbh/a', 'sirloinbh/b'];
   await assert.rejects(alertQueue(pool, reader(repos), repos, quiet).handler({}, job));
