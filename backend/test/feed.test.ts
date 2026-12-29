@@ -10,6 +10,8 @@ import { Pool } from 'pg';
 import { createApp } from '../src/app.js';
 import { feedQuery, stateBody } from '../src/feed/routes.js';
 import { keywordPattern, settingsSchema } from '../src/feed/settings.js';
+import { operations } from '../src/openapi.js';
+import { expectResponse } from './standard/response.js';
 
 // The feed query and its read and bookmark state (#6). Made-up stories only.
 
@@ -265,4 +267,73 @@ test('stories about my stack get the badge and rank higher, and muted words hide
     ).status,
     400,
   );
+});
+
+test('mark all as read covers the list of one topic up to its load, and can be undone', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const add = async (title: string, seen = 'now()', published = 'now()') => {
+    const story = await pool.query<{ id: string }>(
+      `INSERT INTO stories (title, url, hot_score, first_seen_at, published_at)
+       VALUES ($1, 'https://c.example', 5, ${seen}, ${published}) RETURNING id`,
+      [title],
+    );
+    const id = Number(story.rows[0].id);
+    await pool.query(
+      "INSERT INTO articles (source_id, url, url_key, title, story_id) VALUES ('hacker-news', $1, $2, $3, $4)",
+      [`https://c.example/${id}`, `c.example/${id}`, title, id],
+    );
+    return id;
+  };
+  const muted = await add('Crypto token pumps');
+  const old = await add('Old news', "now() - interval '90 days'", "now() - interval '90 days'");
+  const server = createApp(pool).listen(0);
+  t.after(() => void server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, data: (await res.json()) as Record<string, unknown> };
+  };
+  const readIds = async () =>
+    (
+      await pool.query<{ id: number }>(
+        'SELECT story_id::int AS id FROM story_state WHERE read_at IS NOT NULL ORDER BY story_id',
+      )
+    ).rows.map((row) => row.id);
+  await send('PUT', '/api/feed-settings', { stack: [], muted: ['crypto'] });
+  // Story 1 is read already and story 2 is bookmarked: the undo must keep both.
+  await send('PUT', '/api/feed/1/state', { read: true });
+  await send('PUT', '/api/feed/2/state', { bookmarked: true });
+  const third = await add('Third developer story', "now() - interval '1 minute'");
+  const { loadedAt } = (await send('GET', '/api/feed?limit=1')).data;
+  const late = await add('Arrived later', "now() + interval '1 second'");
+
+  const marked = await send('POST', '/api/feed/read-all', { topic: 'dev', loadedAt });
+  expectResponse(operations, 'POST /api/feed/read-all', marked);
+  assert.equal(marked.data.count, 2);
+  // Not the security story (3), the muted one, the one outside the time window or the late one.
+  const ids = await readIds();
+  assert.deepEqual(ids, [1, 2, third]);
+  for (const id of [3, muted, old, late]) assert.ok(!ids.includes(id));
+  const again = await send('POST', '/api/feed/read-all', { topic: 'dev', loadedAt });
+  assert.deepEqual(again.data, { count: 0, readAt: null });
+
+  const undone = await send('POST', '/api/feed/read-all/undo', { readAt: marked.data.readAt });
+  expectResponse(operations, 'POST /api/feed/read-all/undo', undone);
+  assert.equal(undone.data.count, 2);
+  assert.deepEqual(await readIds(), [1]);
+  const kept = await pool.query(
+    'SELECT 1 FROM story_state WHERE story_id = 2 AND bookmarked_at IS NOT NULL',
+  );
+  assert.equal(kept.rowCount, 1);
+
+  for (const body of [{ topic: 'jobs', loadedAt }, { topic: 'dev' }]) {
+    const refused = await send('POST', '/api/feed/read-all', body);
+    assert.equal(refused.status, 400);
+    expectResponse(operations, 'POST /api/feed/read-all', refused);
+  }
 });
