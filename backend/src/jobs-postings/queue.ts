@@ -38,12 +38,13 @@ export function postingQueue(
       }
       const startedAt = new Date();
       try {
-        const { postings, complete } = await adapter.fetch(http, key, filters.keywords);
+        const { postings, complete, openSince } = await adapter.fetch(http, key, filters.keywords);
         await ensureSource(db, source);
         const saved = await savePostings(db, adapter.id, postings, {
           startedAt,
           complete,
           keywords: filters.keywords,
+          openSince,
         });
         await recordSuccess(db, source, {
           itemCount: postings.length,

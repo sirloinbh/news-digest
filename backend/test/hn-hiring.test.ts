@@ -62,6 +62,7 @@ const THREAD = {
   id: 100,
   type: 'story',
   title: 'Ask HN: Who is hiring? (December 2026)',
+  time: 1764600000,
   kids: [11, 12, 13],
 };
 const routes = {
@@ -89,7 +90,7 @@ test("the adapter finds this month's hiring thread and keeps the matching commen
   );
 });
 
-test('with no hiring thread among the recent posts nothing is returned and nothing may be closed', async () => {
+test('with no hiring thread among the recent posts nothing is returned and only very old posts are closed', async () => {
   const result = await hnHiring.fetch(
     fakeHttp({
       '/user/whoishiring.json': { submitted: [101] },
@@ -98,7 +99,10 @@ test('with no hiring thread among the recent posts nothing is returned and nothi
     '',
     [],
   );
-  assert.deepEqual(result, { postings: [], complete: false });
+  assert.deepEqual(result.postings, []);
+  assert.equal(result.complete, false);
+  const days = (Date.now() - result.openSince!.getTime()) / 86_400_000;
+  assert.ok(days > 44 && days < 46, `${days} days`);
 });
 
 test('a thread with more comments than one run reads is not complete', async () => {
@@ -111,6 +115,8 @@ test('a thread with more comments than one run reads is not complete', async () 
   const result = await hnHiring.fetch(fakeHttp(big), '', []);
   assert.equal(result.complete, false);
   assert.equal(result.postings.length, 0);
+  // The posts of earlier threads can be closed all the same.
+  assert.equal(result.openSince?.getTime(), 1764600000_000);
 });
 
 test('the queue runs a source without a key or keywords, and does not apply the owner filters to it', async () => {
