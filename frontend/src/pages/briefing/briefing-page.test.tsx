@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 
-import { toast,Toaster } from '../../components/ui/sonner';
+import { toast, Toaster } from '../../components/ui/sonner';
 import { type Briefing, BriefingPage } from './briefing-page';
 
 function renderPage(briefing: Briefing | null, stateStatus = 200) {
