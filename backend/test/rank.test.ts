@@ -205,6 +205,84 @@ test('the top of a fixture day comes out in the expected order', () => {
   ]);
 });
 
+/** The grouping rule written out: every pair is compared. Returns the article ids of each group. */
+function groupsByPairs(articles: Ranked[]): string[] {
+  const at = (a: Ranked) => (a.publishedAt ?? a.firstSeenAt).getTime();
+  const group = articles.map((_, i) => i);
+  articles.forEach((a, i) =>
+    articles.slice(0, i).forEach((b, j) => {
+      const near = Math.abs(at(a) - at(b)) <= 72 * 3_600_000;
+      if (a.url !== b.url && !(near && titleSimilarity(a.title, b.title) >= 0.75)) return;
+      const [from, to] = [group[i], group[j]];
+      group.forEach((g, k) => (group[k] = g === from ? to : g));
+    }),
+  );
+  return idGroups([...new Set(group)].map((g) => articles.filter((_, i) => group[i] === g)));
+}
+const idGroups = (groups: Ranked[][]) =>
+  groups
+    .map((group) =>
+      group
+        .map((a) => a.id)
+        .sort((a, b) => a - b)
+        .join(','),
+    )
+    .sort();
+
+/** A repeatable random number from 0 up to 1 (mulberry32). */
+function random(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+test('grouping finds the same stories as comparing every pair of titles', () => {
+  let merged = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const next = random(seed);
+    // Few words and short titles, so many pairs land just above and just below the limit.
+    const articles = Array.from({ length: 80 }, (_, i) => {
+      const words = Array.from(
+        { length: 1 + Math.floor(next() * 9) },
+        () => `w${Math.floor(next() * next() * 14)}`,
+      );
+      return article({
+        sourceId: 'x',
+        title: words.join(' '),
+        url: `https://a.example/${next() < 0.05 ? 'same' : i}`,
+        publishedAt: next() < 0.1 ? null : hoursAgo(Math.floor(next() * 160)),
+      });
+    });
+    const groups = idGroups(buildStories(articles, NOW).map((story) => story.articles));
+    assert.deepEqual(groups, groupsByPairs(articles), `seed ${seed}`);
+    merged += articles.length - groups.length;
+  }
+  assert.ok(merged > 100);
+});
+
+test('grouping 3,000 articles does not hold up the API', () => {
+  const next = random(7);
+  const articles = Array.from({ length: 3000 }, (_, i) =>
+    article({
+      sourceId: 'x',
+      // A third follow one template, like the CISA entries; the rest are headlines from a common vocabulary.
+      title:
+        i % 3 === 0
+          ? `Vendor ${i} Product Improper Input Validation Vulnerability number ${i}`
+          : Array.from({ length: 10 }, () => `word${Math.floor(next() * next() * 4000)}`).join(' '),
+      url: `https://a.example/${i}`,
+      publishedAt: hoursAgo(next() * 72),
+    }),
+  );
+  const start = performance.now();
+  buildStories(articles, NOW);
+  const took = performance.now() - start;
+  assert.ok(took < 1000, `took ${Math.round(took)} ms`);
+});
+
 async function ownDatabase(t: TestContext) {
   const source = new URL(process.env.TEST_DATABASE_URL ?? '');
   const name = `rank_test_${process.pid}_${randomBytes(4).toString('hex')}`;
