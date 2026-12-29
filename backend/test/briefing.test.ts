@@ -114,12 +114,24 @@ test('the briefing keeps three stories a topic, once a day, and its job pushes o
     reason: 'no push channel',
   });
   let sent = 0;
-  const failing = briefingQueue(pool, quiet, { notify: () => Promise.resolve(false) });
+  const failing = briefingQueue(pool, quiet, { notify: () => Promise.resolve('failed') });
   await assert.rejects(() => failing.handler({}, info), /not delivered/);
+  // Nobody subscribed: the job ends well, and a device that subscribes later still gets the briefing of the day.
+  const lines: Record<string, unknown>[] = [];
+  const nobody = briefingQueue(pool, (line) => lines.push(line), {
+    notify: () => Promise.resolve('no-device'),
+  });
+  assert.deepEqual(await nobody.handler({}, info), {
+    day: first.day,
+    pushed: false,
+    reason: 'no subscribed device',
+  });
+  assert.ok(lines.every((line) => line.level !== 'error'));
+  assert.equal((await readBriefing(pool, first.day))?.notified, false);
   const working = briefingQueue(pool, quiet, {
     notify: () => {
       sent++;
-      return Promise.resolve(true);
+      return Promise.resolve('delivered');
     },
   });
   assert.deepEqual(await working.handler({}, info), { day: first.day, pushed: true });

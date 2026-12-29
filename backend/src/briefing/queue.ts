@@ -2,11 +2,14 @@ import type { Db } from '../routes/shared.js';
 import type { JobLog, JobQueue } from '../standard/jobs.js';
 import { type Briefing, makeBriefing, markBriefingNotified } from './store.js';
 
+/** What became of a briefing push. `no-device`: nobody is subscribed, which is a choice and not a failure. */
+export type BriefingPush = 'delivered' | 'no-device' | 'failed';
+
 /**
- * Delivers the push for a briefing; true when it was delivered. Undefined while the push is off (no VAPID keys): the
- * briefing is then only stored and shown on the page.
+ * Delivers the push for a briefing. Undefined while the push is off (no VAPID keys): the briefing is then only stored
+ * and shown on the page.
  */
-export type NotifyBriefing = (briefing: Briefing) => Promise<boolean>;
+export type NotifyBriefing = (briefing: Briefing) => Promise<BriefingPush>;
 
 /** Default 07:30 Asia/Seoul, after the night's collectors and the summaries. `BRIEFING_CRON` sets another time. */
 export const DEFAULT_BRIEFING_CRON = '30 7 * * *';
@@ -32,11 +35,14 @@ export function briefingQueue(
         log({ event: 'briefing_stored', day: briefing.day, push: 'no channel' });
         return { day: briefing.day, pushed: false, reason: 'no push channel' };
       }
-      const delivered = await options.notify(briefing);
-      if (delivered) await markBriefingNotified(db, briefing.day);
-      else log({ level: 'error', event: 'briefing_push_failed', day: briefing.day });
+      const push = await options.notify(briefing);
+      if (push === 'no-device') {
+        log({ event: 'briefing_stored', day: briefing.day, push: 'no subscribed device' });
+        return { day: briefing.day, pushed: false, reason: 'no subscribed device' };
+      }
       // A failed push throws so the job retries with backoff; the stored briefing is reused.
-      if (!delivered) throw new Error('The briefing push was not delivered');
+      if (push === 'failed') throw new Error('The briefing push was not delivered');
+      await markBriefingNotified(db, briefing.day);
       return { day: briefing.day, pushed: true };
     },
   };

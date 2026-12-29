@@ -119,7 +119,8 @@ export function holdingsQueue(db: Db, client: HoldingsClient | undefined, log: J
           log({ event: 'holdings_tool_unavailable', status: error.status });
           return { skipped: 'tool unavailable' };
         }
-        log({ level: 'error', event: 'holdings_failed', message: message.slice(0, 200) });
+        // A warning: a retry may still work. The job runner writes the error line when the job really fails.
+        log({ level: 'warn', event: 'holdings_failed', message: message.slice(0, 200) });
         if (
           error instanceof HttpError &&
           error.status >= 400 &&

@@ -24,6 +24,7 @@ import {
   criticalNotifier,
   highMatchNotifier,
   pushLog,
+  retriedPushLog,
 } from './push.js';
 import { ownerPush } from './push-owner.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
@@ -170,7 +171,8 @@ void jobs.start(
         // Without VAPID keys the briefing is only stored and shown on its page.
         briefingQueue(pool, logJob, {
           cron: process.env.BRIEFING_CRON,
-          notify: jobPush && briefingNotifier(pool, jobPush.ownerUserId, jobPush.send, pushLog),
+          notify:
+            jobPush && briefingNotifier(pool, jobPush.ownerUserId, jobPush.send, retriedPushLog),
         }),
       ],
       { mode },
