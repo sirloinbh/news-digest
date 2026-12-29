@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { urlBase64ToUint8Array } from '../../lib/web-push';
+import { toast } from '../../components/ui/sonner';
+import { type PushTestResult, urlBase64ToUint8Array } from '../../lib/web-push';
 import { PushControl } from './push-control';
 
 // The push browser APIs are faked: a registration with one pushManager, and the server answers by path.
@@ -10,6 +11,8 @@ function setup(options: {
   supported?: boolean;
   subscribed?: boolean;
   permission?: string;
+  /** What the server answers to a test notification. */
+  reached?: PushTestResult;
 }) {
   const sub = {
     endpoint: 'https://push.example/1',
@@ -47,7 +50,9 @@ function setup(options: {
       const body =
         url === '/api/push/config'
           ? { enabled: options.enabled, publicKey: options.enabled ? 'BEl0' : null }
-          : { ok: true };
+          : url === '/api/push/test'
+            ? (options.reached ?? { sent: 1, removed: 0, failed: 0 })
+            : { ok: true };
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
     }),
   );
@@ -110,11 +115,28 @@ test('a refused permission leaves it off', async () => {
   expect(calls).not.toContain('PUT /api/push/subscription');
 });
 
-test('the test button sends a test notification while subscribed', async () => {
-  const { calls } = setup({ enabled: true, subscribed: true });
+test.each([
+  [{ sent: 1, removed: 0, failed: 0 }, 'success', 'A test notification was sent'],
+  [
+    { sent: 0, removed: 1, failed: 0 },
+    'error',
+    'The test notification could not be delivered. Turn notifications off and on again.',
+  ],
+  [
+    { sent: 1, removed: 1, failed: 1 },
+    'error',
+    'Sent to 1 device, but 2 devices could not be reached. If this one got nothing, turn notifications off and on again.',
+  ],
+] as const)('a test notification that reached %o shows its result', async (reached, kind, text) => {
+  const success = vi.spyOn(toast, 'success');
+  const error = vi.spyOn(toast, 'error');
+  const { calls } = setup({ enabled: true, subscribed: true, reached });
   render(<PushControl />);
   fireEvent.click(await screen.findByRole('button', { name: 'Send a test notification' }));
-  await waitFor(() => expect(calls).toContain('POST /api/push/test'));
+  const [shown, other] = kind === 'success' ? [success, error] : [error, success];
+  await waitFor(() => expect(shown).toHaveBeenCalledWith(text));
+  expect(other).not.toHaveBeenCalled();
+  expect(calls).toContain('POST /api/push/test');
 });
 
 test('the VAPID public key is turned into the bytes the browser subscribes with', () => {
