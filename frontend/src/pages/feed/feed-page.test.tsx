@@ -97,6 +97,11 @@ test('shows stories with the summary, source, unread mark and tags, and a story 
   expect(screen.getAllByRole('img', { name: 'Unread' })).toHaveLength(1);
 });
 
+test('a story shows its day in Seoul', async () => {
+  renderPage(() => [item({ publishedAt: '2026-12-27T15:00:00Z' })]);
+  expect(await screen.findByText(/2026-12-28/)).toBeInTheDocument();
+});
+
 test('the topic tabs, the view filter and the search go to the API', async () => {
   const calls = renderPage(() => [item({})]);
   await screen.findByText('Rust 2.0 released');

@@ -6,6 +6,7 @@ import { QueryResult } from '../../components/query-result/query-result';
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
 import { SegmentedControl } from '../../components/ui/segmented-control';
+import { dayOf } from '../../day';
 import { apiKey, useApiQuery } from '../../lib/query';
 import { AlertsPanel } from './alerts-panel';
 import { type CheckState, CheckStatus } from './check-status';
@@ -67,8 +68,6 @@ const SEVERITY_FILTERS = [
 ] as const;
 type Filter = (typeof SEVERITY_FILTERS)[number]['value'];
 
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : 'No date');
-
 function Advisories({ filter }: { filter: Filter }) {
   const path = filter === 'all' ? ADVISORIES_PATH : `${ADVISORIES_PATH}?severity=${filter}`;
   const advisories = useApiQuery<{ advisories: Advisory[] }>(apiKey(ADVISORIES_PATH, filter), path);
@@ -94,7 +93,7 @@ function AdvisoryList({ advisories }: { advisories: Advisory[] }) {
               {[
                 advisory.cveId ?? advisory.advisoryId,
                 advisory.source,
-                day(advisory.publishedAt),
+                dayOf(advisory.publishedAt),
               ].join(' · ')}
             </p>
             {advisory.packages.length > 0 && (
@@ -212,7 +211,7 @@ function NewsList({ news }: { news: News[] }) {
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <ExternalLink href={article.url}>{article.title}</ExternalLink>
             <p className="text-caption text-muted-foreground">
-              {article.source} · {day(article.publishedAt)}
+              {article.source} · {dayOf(article.publishedAt)}
             </p>
           </div>
           {article.cveIds.length > 0 && (
