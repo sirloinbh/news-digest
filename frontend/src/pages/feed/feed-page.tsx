@@ -1,5 +1,5 @@
-import { type InfiniteData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { BookmarkIcon } from 'lucide-react';
+import { type InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
+import { BookmarkIcon, MailIcon, MailOpenIcon } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -23,6 +23,7 @@ import { apiKey, useApiMutation, useApiQuery } from '../../lib/query';
 import { useNotice } from '../../lib/use-notice';
 import { cn } from '../../lib/utils';
 import { IndicatorsPanel } from './indicators-panel';
+import { FEED_PATH, onOpen, useStoryState } from './story-state';
 
 export type FeedItem = {
   id: number;
@@ -44,7 +45,6 @@ export type FeedItem = {
 type FeedAnswer = { items: FeedItem[] };
 type FeedSettings = { stack: string[]; muted: string[] };
 
-const FEED_PATH = '/api/feed';
 const SETTINGS_PATH = '/api/feed-settings';
 const PAGE_SIZE = 30;
 /** The largest offset the API accepts (backend/src/feed/routes.ts). */
@@ -70,11 +70,8 @@ type View = (typeof VIEWS)[number]['value'];
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : 'No date');
 
-function Story({ item, onChanged }: { item: FeedItem; onChanged: () => void }) {
-  const state = useApiMutation<unknown, { read?: boolean; bookmarked?: boolean }>(
-    (body) => ({ path: `${FEED_PATH}/${item.id}/state`, method: 'PUT', body }),
-    { onSuccess: onChanged },
-  );
+function Story({ item }: { item: FeedItem }) {
+  const state = useStoryState(item.id);
   return (
     <ListItem className="items-start py-3">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -89,12 +86,9 @@ function Story({ item, onChanged }: { item: FeedItem; onChanged: () => void }) {
           <ExternalLink
             href={item.url}
             className={cn('min-w-0 wrap-anywhere', item.read && 'text-muted-foreground')}
-            onClick={() => {
+            {...onOpen(() => {
               if (!item.read) state.mutate({ read: true });
-            }}
-            onAuxClick={() => {
-              if (!item.read) state.mutate({ read: true });
-            }}
+            })}
           >
             {item.title}
           </ExternalLink>
@@ -119,16 +113,29 @@ function Story({ item, onChanged }: { item: FeedItem; onChanged: () => void }) {
           </div>
         )}
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-pressed={item.bookmarked}
-        aria-label={item.bookmarked ? `Remove bookmark: ${item.title}` : `Bookmark: ${item.title}`}
-        disabled={state.isPending}
-        onClick={() => state.mutate({ bookmarked: !item.bookmarked })}
-      >
-        <BookmarkIcon aria-hidden="true" className={cn(item.bookmarked && 'fill-current')} />
-      </Button>
+      <div className="flex shrink-0 flex-col sm:flex-row">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={item.read ? `Mark as unread: ${item.title}` : `Mark as read: ${item.title}`}
+          disabled={state.isPending}
+          onClick={() => state.mutate({ read: !item.read })}
+        >
+          {item.read ? <MailIcon aria-hidden="true" /> : <MailOpenIcon aria-hidden="true" />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-pressed={item.bookmarked}
+          aria-label={
+            item.bookmarked ? `Remove bookmark: ${item.title}` : `Bookmark: ${item.title}`
+          }
+          disabled={state.isPending}
+          onClick={() => state.mutate({ bookmarked: !item.bookmarked })}
+        >
+          <BookmarkIcon aria-hidden="true" className={cn(item.bookmarked && 'fill-current')} />
+        </Button>
+      </div>
     </ListItem>
   );
 }
@@ -169,7 +176,6 @@ function useFeed(topic: Topic, view: View, query: string) {
 }
 
 function Stories({ topic, view, query }: { topic: Topic; view: View; query: string }) {
-  const client = useQueryClient();
   const { feed, items } = useFeed(topic, view, query);
   // A failed next page or refresh keeps `data`, so only a first load that failed replaces the list.
   if (!feed.data && feed.isError)
@@ -187,8 +193,6 @@ function Stories({ topic, view, query }: { topic: Topic; view: View; query: stri
         }
       />
     );
-  // Refreshes every loaded page of this list, and the other tabs and views when they are opened again.
-  const refresh = () => void client.invalidateQueries({ queryKey: apiKey(FEED_PATH) });
   return (
     <div className="flex flex-col gap-3">
       {feed.isRefetchError && (
@@ -200,7 +204,7 @@ function Stories({ topic, view, query }: { topic: Topic; view: View; query: stri
       )}
       <List aria-label="Stories" aria-busy={feed.isPlaceholderData || undefined}>
         {items.map((item) => (
-          <Story key={item.id} item={item} onChanged={refresh} />
+          <Story key={item.id} item={item} />
         ))}
       </List>
       {(feed.hasNextPage || feed.data.pages.length > 1) && (

@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 
+import { toast, Toaster } from '../../components/ui/sonner';
 import { type FeedItem, FeedPage } from './feed-page';
 
 const item = (over: Partial<FeedItem>): FeedItem => ({
@@ -22,7 +23,7 @@ const item = (over: Partial<FeedItem>): FeedItem => ({
 });
 
 /** `items` answers a feed request; when it throws, the server answers 500. */
-function renderPage(items: (url: string) => FeedItem[]) {
+function renderPage(items: (url: string) => FeedItem[], stateStatus = 200) {
   const calls: { url: string; method: string; body?: string }[] = [];
   vi.stubGlobal(
     'fetch',
@@ -42,6 +43,10 @@ function renderPage(items: (url: string) => FeedItem[]) {
           : url.includes('/state')
             ? { ok: true }
             : feed();
+      if (url.includes('/state') && stateStatus !== 200)
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: 'No database' }), { status: stateStatus }),
+        );
       return Promise.resolve(
         body
           ? new Response(JSON.stringify(body), { status: 200 })
@@ -59,12 +64,26 @@ function renderPage(items: (url: string) => FeedItem[]) {
           <Route path="/jobs" element={<h1>Jobs page</h1>} />
         </Routes>
       </MemoryRouter>
+      <Toaster />
     </QueryClientProvider>,
   );
   return calls;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+beforeAll(() => {
+  // The toaster reads the color scheme, which jsdom does not have.
+  window.matchMedia ??= (query: string) =>
+    ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }) as unknown as MediaQueryList;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  toast.dismiss(); // the toasts outlive the Toaster of one test
+});
 
 test('shows stories with the summary, source, unread mark and tags, and a story without a summary shows its title', async () => {
   renderPage(() => [
@@ -114,6 +133,39 @@ test('opening a story marks it read, and the bookmark button toggles the bookmar
       JSON.stringify({ bookmarked: true }),
     ),
   );
+});
+
+test('a right-click on a story link changes nothing, and the middle button marks it read', async () => {
+  const calls = renderPage(() => [item({})]);
+  const link = await screen.findByRole('link', { name: /Rust 2.0 released/ });
+  fireEvent(link, new MouseEvent('auxclick', { bubbles: true, button: 2 }));
+  fireEvent(link, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+  await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+  expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+});
+
+test('a row can be marked read and unread again', async () => {
+  let read = false;
+  const calls = renderPage(() => [item({ read })]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark as read: Rust 2.0 released' }));
+  read = true;
+  const unread = await screen.findByRole('button', { name: 'Mark as unread: Rust 2.0 released' });
+  expect(screen.queryByRole('img', { name: 'Unread' })).not.toBeInTheDocument();
+  await waitFor(() => expect(unread).toBeEnabled());
+  fireEvent.click(unread);
+  await waitFor(() =>
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      JSON.stringify({ read: true }),
+      JSON.stringify({ read: false }),
+    ]),
+  );
+});
+
+test('a bookmark that could not be saved says so', async () => {
+  renderPage(() => [item({})], 500);
+  fireEvent.click(await screen.findByRole('button', { name: 'Bookmark: Rust 2.0 released' }));
+  expect(await screen.findByText('Not saved: No database')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Bookmark: Rust 2.0 released' })).toBeEnabled();
 });
 
 test('shows an empty state when nothing matches', async () => {

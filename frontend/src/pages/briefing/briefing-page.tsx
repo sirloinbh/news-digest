@@ -3,6 +3,7 @@ import { List, ListItem } from '../../components/list/list';
 import { QueryResult } from '../../components/query-result/query-result';
 import { EmptyState } from '../../components/ui/empty-state';
 import { apiKey, useApiQuery } from '../../lib/query';
+import { onOpen, useStoryState } from '../feed/story-state';
 
 type BriefingStory = {
   id: number;
@@ -39,6 +40,19 @@ export function BriefingPage() {
   );
 }
 
+function Story({ story }: { story: BriefingStory }) {
+  const state = useStoryState(story.id, { mayBeGone: true });
+  return (
+    <ListItem className="flex-col items-start gap-1 py-3">
+      <ExternalLink href={story.url} {...onOpen(() => state.mutate({ read: true }))}>
+        {story.title}
+      </ExternalLink>
+      {story.summary && <p className="text-body-sm whitespace-pre-line">{story.summary}</p>}
+      <p className="text-caption text-muted-foreground">{story.sources.join(', ')}</p>
+    </ListItem>
+  );
+}
+
 function Body({ value }: { value: Briefing | null }) {
   if (!value)
     return (
@@ -58,13 +72,7 @@ function Body({ value }: { value: Briefing | null }) {
           ) : (
             <List aria-label={`${title} stories`}>
               {value.topics[topic].map((story) => (
-                <ListItem key={story.id} className="flex-col items-start gap-1 py-3">
-                  <ExternalLink href={story.url}>{story.title}</ExternalLink>
-                  {story.summary && (
-                    <p className="text-body-sm whitespace-pre-line">{story.summary}</p>
-                  )}
-                  <p className="text-caption text-muted-foreground">{story.sources.join(', ')}</p>
-                </ListItem>
+                <Story key={story.id} story={story} />
               ))}
             </List>
           )}
