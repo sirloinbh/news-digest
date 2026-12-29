@@ -62,7 +62,9 @@ export async function makeBriefing(db: Db): Promise<Briefing> {
   const topics = await topStories(db, { toKeep: true });
   await db.query(
     `INSERT INTO briefings (day, topics) VALUES ((now() AT TIME ZONE 'Asia/Seoul')::date, $1::jsonb)
-     ON CONFLICT (day) DO NOTHING`,
+     ON CONFLICT (day) DO UPDATE SET topics = EXCLUDED.topics
+       WHERE NOT EXISTS (SELECT 1 FROM jsonb_each(briefings.topics) AS t (topic, stories)
+                          WHERE t.stories <> '[]'::jsonb)`,
     [JSON.stringify(topics)],
   );
   return (await readBriefing(db, null))!;

@@ -193,7 +193,7 @@ test('the briefing push names the top story of each topic and opens the briefing
   assert.equal(briefingMessage(briefing()), null);
 });
 
-test('a briefing push tells delivered, no device and failed apart, and an empty briefing is not sent', async () => {
+test('a briefing push tells delivered, no device, no story and failed apart, and an empty briefing is not sent', async () => {
   const push = recorder();
   const one = fakePushDb(['https://push.example/a']);
   assert.equal(
@@ -214,7 +214,7 @@ test('a briefing push tells delivered, no device and failed apart, and an empty 
     'no-device',
   );
   const before = push.sent.length;
-  assert.equal(await briefingNotifier(one, 'owner-1', push.send)(briefing()), 'delivered');
+  assert.equal(await briefingNotifier(one, 'owner-1', push.send)(briefing()), 'no-story');
   assert.equal(push.sent.length, before);
 });
 
