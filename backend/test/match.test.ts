@@ -51,6 +51,27 @@ test('a skill name matches whole words only, so Go is not Google or MongoDB', ()
   assert.deepEqual(scorePosting(posting({ title: 'Node.js engineer' }), profile).skills, ['node']);
 });
 
+test('Node.js, React.js and Next.js do not count as JavaScript, and a js or ts of its own does', () => {
+  const mine: Profile = {
+    skills: [
+      { name: 'Node.js', proficiency: 3 },
+      { name: 'JavaScript', proficiency: 3 },
+      { name: 'TypeScript', proficiency: 2 },
+    ],
+    years: null,
+  };
+  const skills = (title: string, tags: string[] = []) =>
+    scorePosting(posting({ title, tags }), mine).skills;
+  assert.deepEqual(scorePosting(posting({ title: 'Node.js engineer' }), mine), {
+    score: 45,
+    skills: ['node'],
+  });
+  assert.deepEqual(skills('React.js and Next.js developer', ['vue.js']), []);
+  assert.deepEqual(skills('Frontend (JS/TS)'), ['javascript', 'typescript']);
+  assert.deepEqual(skills('Node.js, JS'), ['node', 'javascript']);
+  assert.deepEqual(skills('Developer', ['js']), ['javascript']);
+});
+
 test('asking for more years than I have lowers the score, with a limit', () => {
   const base = posting({ tags: ['typescript'] }); // 75 points
   assert.equal(scorePosting({ ...base, experienceMin: 4 }, profile).score, 75);

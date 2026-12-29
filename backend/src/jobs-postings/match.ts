@@ -34,9 +34,16 @@ const canon = (name: string) => {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Short names that are also the ending of other names: Node.js and Next.js do not say JavaScript. */
+const ENDINGS = new Set(['js', 'ts']);
+
 /** True when `name` appears as a whole word (or Hangul run) in `text`, so "go" does not match "google". */
 function mentions(text: string, name: string): boolean {
-  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}+#])${escape(name)}($|[^\\p{L}\\p{N}+#])`, 'iu');
+  const before = ENDINGS.has(name) ? '.+#' : '+#';
+  const pattern = new RegExp(
+    `(^|[^\\p{L}\\p{N}${before}])${escape(name)}($|[^\\p{L}\\p{N}+#])`,
+    'iu',
+  );
   return pattern.test(text);
 }
 
