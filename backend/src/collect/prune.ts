@@ -16,7 +16,7 @@ export const RETENTION_DAYS = 90;
  * The age is the last time a source listed the article and not its publish date, because a feed that still carries an
  * old entry would only store it again on the next run.
  */
-export function pruneStories(
+function pruneStories(
   pool: Pick<Pool, 'connect'>,
   days = RETENTION_DAYS,
 ): Promise<{ stories: number; articles: number }> {
