@@ -1,5 +1,5 @@
 {
-  "centralSha": "76a33a7908df7bd128d1f86526e56deb86199c21",
+  "centralSha": "8a7ef6bd96b603e5a23da8d7bb4269a15bd54bd0",
   "profile": "app",
   "project": "news-digest",
   "files": {
@@ -145,12 +145,12 @@
     },
     ".github/workflows/ci.yml": {
       "mode": "full",
-      "sha256": "e472587d28ba8e20ca3c8a750aa24e16a5e78843c02ade450db976a7cd5b2ae7",
+      "sha256": "340c9ae4ea07c6e28e621cfcf10e2b29aadef304d6e24ccbb2bb82a009c6f70b",
       "source": "templates/app/.github/workflows/ci.yml.tmpl"
     },
     ".github/workflows/dependabot-auto-merge.yml": {
       "mode": "full",
-      "sha256": "0d4b0a2f41c355798a0a26a8fadde48abbb5190a437dfe3a23b7f508fd760216",
+      "sha256": "2b45685a99e6056f5492f2b0ce30bdec388685b62a7ff441e44bd07faaffd61f",
       "source": "templates/app/.github/workflows/dependabot-auto-merge.yml"
     },
     ".gitignore": {
@@ -190,7 +190,7 @@
     },
     ".standards/check.mjs": {
       "mode": "full",
-      "sha256": "2419ac455d8db62d8cc33dd9b8a2e19f19619a3fb4f448c7d8651845d811a20b",
+      "sha256": "83853dfcd3d0ef560b3ee6d54591a81fe85543a508e4e75a0c2844cf4f6f88d1",
       "source": "scripts/standards-check.mjs"
     },
     ".standards/ci-migrate.sh": {
@@ -212,6 +212,11 @@
       "mode": "full",
       "sha256": "41549001c629ee094d306f236be2995f3beb8e8c79498bd1cd4ab25513125aca",
       "source": "scripts/ioc-scan.mjs"
+    },
+    ".standards/lib/body-limits.mjs": {
+      "mode": "full",
+      "sha256": "389c5f8bee24c950c96dec92e55f9e8e54e6c063df55bbada233c912de9289ee",
+      "source": "scripts/lib/body-limits.mjs"
     },
     ".standards/lib/env-tags.mjs": {
       "mode": "full",
@@ -446,7 +451,7 @@
     },
     "deploy/autodeploy.sh": {
       "mode": "full",
-      "sha256": "d82c72e352169fc8fbb4044d7bd35de1c962ea1210db1d64207fd05384a92639",
+      "sha256": "b2871a016f69ea420bb51a6f114beba9c0f0a21a4a90d7639a35bd8665c0e409",
       "source": "templates/deploy/deploy/autodeploy.sh.tmpl"
     },
     "deploy/autodeploy.timer": {
@@ -461,7 +466,7 @@
     },
     "deploy/backup.sh": {
       "mode": "full",
-      "sha256": "e5419c288bf3e958b233272c3fab76512fdadc159a1f6c60b6ca4a8f0e9e683c",
+      "sha256": "e6deb8172566fbec8e6ae975d932fa6b5b44554d0daf12a9995ce6e8e82913e5",
       "source": "templates/deploy/deploy/backup.sh.tmpl"
     },
     "deploy/backup.timer": {
@@ -501,7 +506,7 @@
     },
     "deploy/remote-deploy.sh": {
       "mode": "full",
-      "sha256": "7b7b8eb75664f32e0eb286a381ee2af848a043a1231daf6ebe725c2c5f8bdc14",
+      "sha256": "748a19deddc6da7435d72c6da16b1a63ee0b977b572eed0ed86cdfbaed0834c2",
       "source": "templates/deploy/deploy/remote-deploy.sh.tmpl"
     },
     "deploy/report.service": {
@@ -531,7 +536,7 @@
     },
     "deploy/ssm-get.sh": {
       "mode": "full",
-      "sha256": "d3532b5ddf08ea03f87928f4411846e1802dd6a6329cd3e95c7d6a06f9b138ce",
+      "sha256": "f9d77f1ecc5edae72eaef99b9ef866012632a739e5b70927f0686b26deb3aa36",
       "source": "templates/deploy/deploy/ssm-get.sh.tmpl"
     },
     "e2e/support/jev.ts": {
