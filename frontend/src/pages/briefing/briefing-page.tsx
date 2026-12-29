@@ -1,6 +1,7 @@
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
 import { QueryResult } from '../../components/query-result/query-result';
+import { SourceText } from '../../components/source-text/source-text';
 import { EmptyState } from '../../components/ui/empty-state';
 import { apiKey, useApiQuery } from '../../lib/query';
 import { onOpen, useStoryState } from '../feed/story-state';
@@ -45,9 +46,13 @@ function Story({ story }: { story: BriefingStory }) {
   return (
     <ListItem className="flex-col items-start gap-1 py-3">
       <ExternalLink href={story.url} {...onOpen(() => state.mutate({ read: true }))}>
-        {story.title}
+        <SourceText text={story.title} />
       </ExternalLink>
-      {story.summary && <p className="text-body-sm whitespace-pre-line">{story.summary}</p>}
+      {story.summary && (
+        <p lang="ko" className="text-body-sm whitespace-pre-line">
+          {story.summary}
+        </p>
+      )}
       <p className="text-caption text-muted-foreground">{story.sources.join(', ')}</p>
     </ListItem>
   );
