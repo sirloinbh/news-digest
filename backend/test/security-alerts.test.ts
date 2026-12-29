@@ -151,15 +151,18 @@ test('a rate limit throws a retryable error', async () => {
     );
 });
 
-/** Answers the Dependabot list in pages of 100 with GitHub's Link header, and the other lists with nothing. */
-function pagedFetch(total: number, nextHost = 'https://api.github.com') {
+/**
+ * Answers the Dependabot list in pages of 100 with GitHub's Link header, and the other lists with nothing. `moved` rows
+ * at the end of a page come again on the next one.
+ */
+function pagedFetch(total: number, { nextHost = 'https://api.github.com', moved = 0 } = {}) {
   const seen: string[] = [];
   const fetchImpl = (async (url: string) => {
     if (!url.includes('/dependabot/alerts')) return new Response('[]', { status: 200 });
     seen.push(url);
     const page = Number(new URL(url).searchParams.get('page') ?? 1);
     const rows = Array.from({ length: Math.min(100, total - (page - 1) * 100) }, (_, i) => ({
-      number: (page - 1) * 100 + i + 1,
+      number: (page - 1) * (100 - moved) + i + 1,
       html_url: 'https://github.com/o/r/security/dependabot/1',
       created_at: stamp,
       security_advisory: { summary: 'Prototype pollution', severity: 'high' },
@@ -184,6 +187,14 @@ test('the alert reader follows the pages, and a list past the page limit is part
   assert.ok(all.read.includes('dependabot'));
   assert.deepEqual(all.partial, []);
 
+  const shifted = pagedFetch(150, { moved: 1 });
+  const once = await createAlertReader({ token: 't', fetchImpl: shifted.fetchImpl }).readAlerts(
+    'o/r',
+  );
+  const numbers = once.alerts.map((a) => a.number);
+  assert.equal(numbers.length, 149);
+  assert.equal(new Set(numbers).size, 149);
+
   const many = pagedFetch(1001);
   const cut = await createAlertReader({ token: 't', fetchImpl: many.fetchImpl }).readAlerts('o/r');
   assert.equal(cut.alerts.length, 1000);
@@ -194,7 +205,9 @@ test('the alert reader follows the pages, and a list past the page limit is part
 });
 
 test('the token is not sent to a next page on another host', async () => {
-  const { seen, fetchImpl } = pagedFetch(150, 'https://api.github.com.evil.example');
+  const { seen, fetchImpl } = pagedFetch(150, {
+    nextHost: 'https://api.github.com.evil.example',
+  });
   await assert.rejects(
     createAlertReader({ token: 't', fetchImpl }).readAlerts('o/r'),
     /another host/,

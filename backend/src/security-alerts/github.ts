@@ -158,7 +158,7 @@ export function createAlertReader(options: {
       const unreadable: AlertKind[] = [];
       const partial: AlertKind[] = [];
       /** The rows of all pages; none when the list could not be read. */
-      const list = async <T>(
+      const list = async <T extends { number: number }>(
         kind: AlertKind,
         path: string,
         schema: z.ZodType<T[]>,
@@ -178,7 +178,8 @@ export function createAlertReader(options: {
           next = more.next;
         }
         (next ? partial : read).push(kind);
-        return rows;
+        // A new alert moves the last row of a page to the next one while the pages are read, so it can come twice.
+        return [...new Map(rows.map((row) => [row.number, row])).values()];
       };
       const make = (
         kind: AlertKind,
