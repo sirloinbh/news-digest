@@ -291,6 +291,7 @@ async function ownDatabase(t: TestContext) {
   });
   for (const file of [
     '003_articles.sql',
+    '027_articles_per_source.sql',
     '008_security_advisories.sql',
     '009_dependency_findings.sql',
     '023_known_exploited_cves.sql',

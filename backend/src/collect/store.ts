@@ -3,8 +3,9 @@ import type { Conditional, Item } from './types.js';
 import { urlKey } from './url.js';
 
 /**
- * Stores the items once by normalized URL. An item that is already there only gets its score, comment count and
- * last-seen time refreshed, so running a fetch twice adds nothing. Returns how many rows were new.
+ * Stores the items once per source and normalized URL. An item this source already has only gets its score, comment
+ * count and last-seen time refreshed, so running a fetch twice adds nothing; the same link from another source is a row
+ * of its own (#113). Returns how many rows were new.
  */
 export async function saveItems(db: Db, sourceId: string, items: Item[]): Promise<number> {
   const rows = [];
@@ -31,7 +32,7 @@ export async function saveItems(db: Db, sourceId: string, items: Item[]): Promis
        FROM jsonb_to_recordset($2::jsonb) AS x(
          url text, url_key text, title text, author text, published_at timestamptz,
          score integer, comments integer, tags jsonb)
-     ON CONFLICT (url_key) DO UPDATE
+     ON CONFLICT (source_id, url_key) DO UPDATE
         SET score = COALESCE(EXCLUDED.score, articles.score),
             comments = COALESCE(EXCLUDED.comments, articles.comments),
             last_seen_at = now()

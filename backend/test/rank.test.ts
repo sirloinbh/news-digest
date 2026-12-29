@@ -109,6 +109,25 @@ test('the same link or the same headline from two sources becomes one story with
   assert.equal(stories[1].articles.length, 1);
 });
 
+test('a Naver article never leads a story that has another source, but its points still count', () => {
+  const naver = article({
+    sourceId: 'naver-news',
+    title: 'Base rate held (Naver copy)',
+    url: 'https://e.example/rate',
+    publishedAt: hoursAgo(1),
+  });
+  const hankyung = article({
+    sourceId: 'hankyung-economy',
+    title: 'Base rate held',
+    url: 'https://e.example/rate',
+    publishedAt: hoursAgo(2),
+  });
+  const [story] = buildStories([naver, hankyung], NOW);
+  assert.equal(story.lead.id, hankyung.id);
+  assert.equal(story.hotScore, hotScore(naver, NOW) * 1.25);
+  assert.equal(buildStories([naver], NOW)[0].lead.id, naver.id);
+});
+
 test('a repeated headline weeks apart stays two stories', () => {
   const a = article({
     sourceId: 'x',
@@ -208,7 +227,7 @@ async function ownDatabase(t: TestContext) {
     }
     await admin.end();
   });
-  for (const file of ['003_articles.sql', '004_stories.sql']) {
+  for (const file of ['003_articles.sql', '004_stories.sql', '027_articles_per_source.sql']) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
     );
@@ -252,4 +271,53 @@ test('refreshing stories groups stored articles, keeps story ids stable and is s
     'SELECT count(*)::int AS n FROM articles WHERE story_id IS NULL',
   );
   assert.equal(orphans.rows[0].n, 0);
+});
+
+const link = (score: number | null, comments: number | null, publishedAt = hoursAgo(1)) => ({
+  url: 'https://a.example/db',
+  title: 'Fresh launch of a new database engine',
+  author: null,
+  publishedAt,
+  score,
+  comments,
+  tags: [],
+});
+
+test('one link from two sources is two articles with their own points and one story with both sources', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await pool.query(
+    "INSERT INTO sources (id, name) VALUES ('hacker-news', 'HN'), ('lobsters', 'Lobsters')",
+  );
+  assert.equal(await saveItems(pool, 'hacker-news', [link(300, 120)]), 1);
+  assert.equal(await saveItems(pool, 'lobsters', [link(20, 4)]), 1);
+  const rows = await pool.query(
+    'SELECT source_id, score, comments FROM articles ORDER BY source_id',
+  );
+  assert.deepEqual(rows.rows, [
+    { source_id: 'hacker-news', score: 300, comments: 120 },
+    { source_id: 'lobsters', score: 20, comments: 4 },
+  ]);
+  assert.equal(await refreshStories(pool, NOW), 1);
+  const stories = await topStories(pool);
+  assert.equal(stories.length, 1);
+  assert.equal(stories[0].sourceCount, 2);
+});
+
+test('a link that a second source brings up weeks later joins the story it already has', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await pool.query(
+    "INSERT INTO sources (id, name) VALUES ('hacker-news', 'HN'), ('lobsters', 'Lobsters')",
+  );
+  const then = hoursAgo(24 * 20);
+  await saveItems(pool, 'hacker-news', [link(300, 120, then)]);
+  await refreshStories(pool, then);
+  const [before] = await topStories(pool);
+  await saveItems(pool, 'lobsters', [link(20, 4)]);
+  assert.equal(await refreshStories(pool, NOW), 1);
+  const after = await topStories(pool);
+  assert.equal(after.length, 1);
+  assert.equal(Number(after[0].id), Number(before.id));
+  assert.equal(after[0].sourceCount, 2);
 });
