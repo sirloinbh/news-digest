@@ -3,7 +3,7 @@ import type { JobLog, JobQueue } from '../standard/jobs.js';
 import { type Briefing, makeBriefing, markBriefingNotified } from './store.js';
 
 /** What became of a briefing push. `no-device`: nobody is subscribed, which is a choice and not a failure. */
-export type BriefingPush = 'delivered' | 'no-device' | 'failed';
+type BriefingPush = 'delivered' | 'no-device' | 'failed';
 
 /**
  * Delivers the push for a briefing. Undefined while the push is off (no VAPID keys): the briefing is then only stored
