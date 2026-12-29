@@ -9,7 +9,6 @@ import { createQueryClient } from './lib/query';
 import { BriefingPage } from './pages/briefing/briefing-page';
 import { FeedPage } from './pages/feed/feed-page';
 import { JobsPage } from './pages/jobs/jobs-page';
-import { PushControl } from './pages/push/push-control';
 import { SecurityPage } from './pages/security/security-page';
 import { AccountActions, SignInGate } from './sign-in';
 
@@ -34,12 +33,9 @@ export function App() {
           <AppShell
             appName="News Digest"
             nav={nav}
-            actions={
-              <>
-                <PushControl />
-                <AccountActions />
-              </>
-            }
+            // Without the menu button the top bar fits a phone; the four pages are tabs at the bottom there (#128).
+            navigation="adaptive"
+            actions={<AccountActions />}
           >
             <Routes>
               <Route path={pages.feed} element={<FeedPage />} />

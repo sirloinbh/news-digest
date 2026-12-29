@@ -66,6 +66,13 @@ test('it shows nothing while the server has no VAPID keys', async () => {
   expect(container).toBeEmptyDOMElement();
 });
 
+test('it is a named block that says whether this device is on', async () => {
+  setup({ enabled: true, subscribed: true });
+  render(<PushControl />);
+  const block = await screen.findByRole('region', { name: 'Push notifications' });
+  expect(block).toHaveTextContent('On for this device.');
+});
+
 test('it shows nothing in a browser without push', () => {
   setup({ enabled: true, supported: false });
   const { container } = render(<PushControl />);

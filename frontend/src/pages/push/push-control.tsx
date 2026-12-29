@@ -13,7 +13,7 @@ import {
   sendTestPush,
 } from '../../lib/web-push';
 
-// The Subscribe control (#42): one button in the top bar that subscribes this browser to Web Push for high job
+// The Subscribe control (#42): a block on the feed that subscribes this browser to Web Push for high job
 // matches and critical findings. It is hidden where the browser cannot do push (iOS needs the app on the home
 // screen first) or the server has no VAPID keys yet, so it never shows a button that cannot work.
 type State = { status: 'hidden' } | { status: 'ready'; publicKey: string; subscribed: boolean };
@@ -75,30 +75,26 @@ export function PushControl() {
     }
   };
 
-  const Icon = subscribed ? BellIcon : BellOffIcon;
+  const Icon = subscribed ? BellOffIcon : BellIcon;
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon"
-        disabled={busy}
-        aria-pressed={subscribed}
-        aria-label={subscribed ? 'Turn notifications off' : 'Turn notifications on'}
-        onClick={() => void toggle()}
-      >
-        <Icon aria-hidden />
-      </Button>
-      {subscribed && (
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled={busy}
-          aria-label="Send a test notification"
-          onClick={() => void sendTest()}
-        >
-          <SendIcon aria-hidden />
+    <section aria-labelledby="push-title" className="flex flex-col gap-2">
+      <h2 id="push-title">Push notifications</h2>
+      <p className="text-caption text-muted-foreground">
+        {subscribed ? 'On' : 'Off'} for this device. They tell you about the morning briefing, jobs
+        that match you well and critical security findings.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={busy} onClick={() => void toggle()}>
+          <Icon aria-hidden />
+          {subscribed ? 'Turn notifications off' : 'Turn notifications on'}
         </Button>
-      )}
-    </>
+        {subscribed && (
+          <Button variant="outline" disabled={busy} onClick={() => void sendTest()}>
+            <SendIcon aria-hidden />
+            Send a test notification
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
