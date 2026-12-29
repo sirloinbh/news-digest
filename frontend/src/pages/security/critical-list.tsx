@@ -1,7 +1,7 @@
 import { Disclosure } from '../../components/disclosure/disclosure';
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
-import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { QueryResult } from '../../components/query-result/query-result';
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
 import { apiKey, useApiQuery } from '../../lib/query';
@@ -17,26 +17,32 @@ export type CriticalItem = {
   draft: { title: string; body: string };
 };
 
+type Critical = {
+  critical: CriticalItem[];
+  checks: { dependencies: CheckState; alerts: CheckState };
+};
+
 const PATH = '/api/security/critical';
 
 // What needs a fix now: critical or known-exploited findings in my repos, each with a ready issue text (title and
 // body with the repo, package and fix version) to copy into a new issue.
 export function CriticalList() {
-  const critical = useApiQuery<{
-    critical: CriticalItem[];
-    checks: { dependencies: CheckState; alerts: CheckState };
-  }>(apiKey(PATH), PATH);
-  if (critical.isPending) return <LoadingRegion label="Loading critical findings" />;
-  if (critical.isError)
-    return <LoadFailed message={critical.error.message} onRetry={() => void critical.refetch()} />;
-  const { checks } = critical.data;
+  const critical = useApiQuery<Critical>(apiKey(PATH), PATH);
+  return (
+    <QueryResult query={critical} label="Loading critical findings">
+      {(data) => <CriticalItems {...data} />}
+    </QueryResult>
+  );
+}
+
+function CriticalItems({ critical, checks }: Critical) {
   const status = (
     <div className="flex flex-col gap-1">
       <CheckStatus label="Dependency check" check={checks.dependencies} />
       <CheckStatus label="Alert check" check={checks.alerts} />
     </div>
   );
-  if (critical.data.critical.length === 0)
+  if (critical.length === 0)
     return (
       <div className="flex flex-col gap-3">
         {status}
@@ -50,7 +56,7 @@ export function CriticalList() {
     );
   const list = (
     <List aria-label="Critical findings">
-      {critical.data.critical.map((item) => (
+      {critical.map((item) => (
         <ListItem key={`${item.kind}-${item.id}`} className="flex-col items-stretch gap-2 py-3">
           <div className="flex flex-wrap items-start gap-2">
             <div className="flex min-w-0 flex-1 flex-col gap-1">

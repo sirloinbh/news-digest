@@ -1,6 +1,6 @@
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
-import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { QueryResult } from '../../components/query-result/query-result';
 import { EmptyState } from '../../components/ui/empty-state';
 import { apiKey, useApiQuery } from '../../lib/query';
 
@@ -32,20 +32,14 @@ export function BriefingPage() {
       <p className="text-body text-muted-foreground">
         The top stories of each topic, made every morning.
       </p>
-      <Body briefing={briefing} />
+      <QueryResult query={briefing} label="Loading the briefing">
+        {(data) => <Body value={data.briefing} />}
+      </QueryResult>
     </section>
   );
 }
 
-function Body({
-  briefing,
-}: {
-  briefing: ReturnType<typeof useApiQuery<{ briefing: Briefing | null }>>;
-}) {
-  if (briefing.isPending) return <LoadingRegion label="Loading the briefing" />;
-  if (briefing.isError)
-    return <LoadFailed message={briefing.error.message} onRetry={() => void briefing.refetch()} />;
-  const value = briefing.data.briefing;
+function Body({ value }: { value: Briefing | null }) {
   if (!value)
     return (
       <EmptyState

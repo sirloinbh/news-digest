@@ -3,7 +3,7 @@ import { type FormEvent, useRef, useState } from 'react';
 import { BusyButton } from '../../components/busy-button/busy-button';
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
-import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { QueryResult } from '../../components/query-result/query-result';
 import { toastSaved } from '../../components/toasts/toasts';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -133,7 +133,8 @@ function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'ma
   const save = useApiMutation<{ applicationId: number; duplicate: boolean }, number>(
     (id) => ({ path: `${POSTINGS_PATH}/${id}/save` }),
     {
-      invalidate: [apiKey(POSTINGS_PATH, state, sort)],
+      // Every state and order: the other lists also hold this posting.
+      invalidate: [apiKey(POSTINGS_PATH)],
       onSuccess: (data) =>
         toastSaved(
           data.duplicate
@@ -146,19 +147,6 @@ function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'ma
     apiKey(POSTINGS_PATH, state, sort),
     `${POSTINGS_PATH}?state=${state}&sort=${sort}`,
   );
-  if (postings.isPending) return <LoadingRegion label="Loading postings" />;
-  if (postings.isError)
-    return <LoadFailed message={postings.error.message} onRetry={() => void postings.refetch()} />;
-  if (postings.data.postings.length === 0) {
-    return (
-      <EmptyState
-        title={state === 'open' ? 'No open postings yet' : 'No closed postings'}
-        description={
-          state === 'open' ? 'Set keywords above. Postings are collected once a day.' : undefined
-        }
-      />
-    );
-  }
   return (
     <>
       <ConfirmDialog
@@ -183,67 +171,84 @@ function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'ma
         onConfirm={() => (saving ? save.mutateAsync(saving.id) : undefined)}
         returnFocusRef={savingRow}
       />
-      <List aria-label={state === 'open' ? 'Open postings' : 'Closed postings'}>
-        {postings.data.postings.map((posting) => (
-          <ListItem key={posting.id} tabIndex={-1} className="flex-wrap items-start py-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <ExternalLink href={posting.url}>{posting.title}</ExternalLink>
-              <p className="text-caption text-muted-foreground">
-                {[posting.company, posting.location, posting.experience]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-              <p className="text-caption text-muted-foreground">
-                {posting.source}
-                {posting.deadline ? ` · Deadline ${posting.deadline}` : ' · No fixed deadline'}
-              </p>
-              {posting.tags.length > 0 && (
-                <ul aria-label="Stack" className="flex flex-wrap gap-1">
-                  {posting.tags.map((tag) => (
-                    <li key={tag}>
-                      <Badge variant="outline">{tag}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            {posting.matchScore !== null && !posting.closedAt && (
-              <Badge
-                variant={posting.matchScore >= HIGH_MATCH ? 'success' : 'outline'}
-                title={
-                  posting.matchSkills.length > 0
-                    ? `Matches your skills: ${posting.matchSkills.join(', ')}`
-                    : 'No skill of yours is named in this posting'
-                }
-              >
-                Match {posting.matchScore}
-              </Badge>
-            )}
-            {posting.closedAt ? (
-              <Badge variant="secondary">Closed</Badge>
-            ) : posting.isNew ? (
-              <Badge variant="success">New</Badge>
-            ) : null}
-            {posting.savedApplicationId !== null ? (
-              <Badge variant="secondary">Saved</Badge>
-            ) : (
-              !posting.closedAt && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={(event) => {
-                    savingRow.current = event.currentTarget.closest('li');
-                    save.reset();
-                    setSaving(posting);
-                  }}
-                >
-                  Save to applications
-                </Button>
-              )
-            )}
-          </ListItem>
-        ))}
-      </List>
+      <QueryResult query={postings} label="Loading postings">
+        {(data) =>
+          data.postings.length === 0 ? (
+            <EmptyState
+              title={state === 'open' ? 'No open postings yet' : 'No closed postings'}
+              description={
+                state === 'open'
+                  ? 'Set keywords above. Postings are collected once a day.'
+                  : undefined
+              }
+            />
+          ) : (
+            <List aria-label={state === 'open' ? 'Open postings' : 'Closed postings'}>
+              {data.postings.map((posting) => (
+                <ListItem key={posting.id} tabIndex={-1} className="flex-wrap items-start py-3">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <ExternalLink href={posting.url}>{posting.title}</ExternalLink>
+                    <p className="text-caption text-muted-foreground">
+                      {[posting.company, posting.location, posting.experience]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    <p className="text-caption text-muted-foreground">
+                      {posting.source}
+                      {posting.deadline
+                        ? ` · Deadline ${posting.deadline}`
+                        : ' · No fixed deadline'}
+                    </p>
+                    {posting.tags.length > 0 && (
+                      <ul aria-label="Stack" className="flex flex-wrap gap-1">
+                        {posting.tags.map((tag) => (
+                          <li key={tag}>
+                            <Badge variant="outline">{tag}</Badge>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {posting.matchScore !== null && !posting.closedAt && (
+                    <Badge
+                      variant={posting.matchScore >= HIGH_MATCH ? 'success' : 'outline'}
+                      title={
+                        posting.matchSkills.length > 0
+                          ? `Matches your skills: ${posting.matchSkills.join(', ')}`
+                          : 'No skill of yours is named in this posting'
+                      }
+                    >
+                      Match {posting.matchScore}
+                    </Badge>
+                  )}
+                  {posting.closedAt ? (
+                    <Badge variant="secondary">Closed</Badge>
+                  ) : posting.isNew ? (
+                    <Badge variant="success">New</Badge>
+                  ) : null}
+                  {posting.savedApplicationId !== null ? (
+                    <Badge variant="secondary">Saved</Badge>
+                  ) : (
+                    !posting.closedAt && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={(event) => {
+                          savingRow.current = event.currentTarget.closest('li');
+                          save.reset();
+                          setSaving(posting);
+                        }}
+                      >
+                        Save to applications
+                      </Button>
+                    )
+                  )}
+                </ListItem>
+              ))}
+            </List>
+          )
+        }
+      </QueryResult>
     </>
   );
 }
@@ -260,11 +265,9 @@ export function JobsPage() {
         Korea posts from the monthly Hacker News hiring thread. Postings that are no longer listed
         or whose deadline has passed are marked closed.
       </p>
-      {filters.isPending && <LoadingRegion label="Loading filters" shape="card" />}
-      {filters.isError && (
-        <LoadFailed message={filters.error.message} onRetry={() => void filters.refetch()} />
-      )}
-      {filters.data && <FilterForm filters={filters.data} />}
+      <QueryResult query={filters} label="Loading filters" shape="card">
+        {(data) => <FilterForm filters={data} />}
+      </QueryResult>
       <SegmentedControl
         label="Postings"
         value={state}

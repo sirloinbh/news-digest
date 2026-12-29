@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { BriefcaseIcon, NewspaperIcon } from 'lucide-react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 
 import { AppShell, type NavItem } from './components/layout/app-shell';
 import { Toaster } from './components/ui/sonner';
 import { HomeIcon, LockedIcon } from './lib/icons';
+import { createQueryClient } from './lib/query';
 import { BriefingPage } from './pages/briefing/briefing-page';
 import { FeedPage } from './pages/feed/feed-page';
 import { JobsPage } from './pages/jobs/jobs-page';
@@ -23,7 +24,7 @@ const nav: NavItem[] = [
   { to: pages.security, label: 'Security', icon: LockedIcon },
 ];
 
-const queryClient = new QueryClient();
+const queryClient = createQueryClient();
 
 export function App() {
   return (

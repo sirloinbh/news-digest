@@ -1,7 +1,7 @@
 import { LineChart } from '../../components/chart/chart';
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
-import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { QueryResult } from '../../components/query-result/query-result';
 import { AlertBanner } from '../../components/ui/alert-banner';
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
@@ -56,12 +56,14 @@ const age = (days: number) => (days < 1 ? 'today' : days === 1 ? '1 day old' : `
 // not read are named, so missing alerts are never shown as none.
 export function AlertsPanel() {
   const dashboard = useApiQuery<AlertsDashboard>(apiKey(PATH), PATH);
-  if (dashboard.isPending) return <LoadingRegion label="Loading security alerts" />;
-  if (dashboard.isError)
-    return (
-      <LoadFailed message={dashboard.error.message} onRetry={() => void dashboard.refetch()} />
-    );
-  const { totals, repos, trend, unreadable, check } = dashboard.data;
+  return (
+    <QueryResult query={dashboard} label="Loading security alerts">
+      {(data) => <Dashboard {...data} />}
+    </QueryResult>
+  );
+}
+
+function Dashboard({ totals, repos, trend, unreadable, check }: AlertsDashboard) {
   const status = <CheckStatus label="Alert check" check={check} />;
   const notRead = unreadable.length > 0 && (
     <AlertBanner>

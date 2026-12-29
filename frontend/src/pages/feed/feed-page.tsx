@@ -9,6 +9,7 @@ import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
 import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
 import { LoadMore } from '../../components/long-list/load-more';
+import { QueryResult } from '../../components/query-result/query-result';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { EmptyState } from '../../components/ui/empty-state';
@@ -269,11 +270,9 @@ function Customize() {
   const settings = useApiQuery<FeedSettings>(apiKey(SETTINGS_PATH), SETTINGS_PATH);
   return (
     <Disclosure summary="Stack and muted words">
-      {settings.isPending && <LoadingRegion label="Loading settings" />}
-      {settings.isError && (
-        <LoadFailed message={settings.error.message} onRetry={() => void settings.refetch()} />
-      )}
-      {settings.data && <SettingsForm settings={settings.data} />}
+      <QueryResult query={settings} label="Loading settings">
+        {(data) => <SettingsForm settings={data} />}
+      </QueryResult>
     </Disclosure>
   );
 }

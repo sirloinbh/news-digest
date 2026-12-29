@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
-import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { QueryResult } from '../../components/query-result/query-result';
 import { Badge } from '../../components/ui/badge';
 import { EmptyState } from '../../components/ui/empty-state';
 import { SegmentedControl } from '../../components/ui/segmented-control';
@@ -72,18 +72,21 @@ const day = (iso: string | null) => (iso ? iso.slice(0, 10) : 'No date');
 function Advisories({ filter }: { filter: Filter }) {
   const path = filter === 'all' ? ADVISORIES_PATH : `${ADVISORIES_PATH}?severity=${filter}`;
   const advisories = useApiQuery<{ advisories: Advisory[] }>(apiKey(ADVISORIES_PATH, filter), path);
-  if (advisories.isPending) return <LoadingRegion label="Loading advisories" />;
-  if (advisories.isError)
-    return (
-      <LoadFailed message={advisories.error.message} onRetry={() => void advisories.refetch()} />
-    );
-  if (advisories.data.advisories.length === 0)
+  return (
+    <QueryResult query={advisories} label="Loading advisories">
+      {(data) => <AdvisoryList advisories={data.advisories} />}
+    </QueryResult>
+  );
+}
+
+function AdvisoryList({ advisories }: { advisories: Advisory[] }) {
+  if (advisories.length === 0)
     return (
       <EmptyState title="No advisories yet" description="They are collected every few hours." />
     );
   return (
     <List aria-label="Advisories">
-      {advisories.data.advisories.map((advisory) => (
+      {advisories.map((advisory) => (
         <ListItem key={advisory.id} className="flex-wrap items-start py-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <ExternalLink href={advisory.url}>{advisory.title}</ExternalLink>
@@ -122,20 +125,24 @@ function Advisories({ filter }: { filter: Filter }) {
   );
 }
 
+type DependencyCheck = { repos: RepoFindings[]; check: CheckState };
+
 function Dependencies() {
-  const repos = useApiQuery<{ repos: RepoFindings[]; check: CheckState }>(
-    apiKey(DEPENDENCIES_PATH),
-    DEPENDENCIES_PATH,
+  const dependencies = useApiQuery<DependencyCheck>(apiKey(DEPENDENCIES_PATH), DEPENDENCIES_PATH);
+  return (
+    <QueryResult query={dependencies} label="Loading dependency findings">
+      {(data) => <RepoList {...data} />}
+    </QueryResult>
   );
-  if (repos.isPending) return <LoadingRegion label="Loading dependency findings" />;
-  if (repos.isError)
-    return <LoadFailed message={repos.error.message} onRetry={() => void repos.refetch()} />;
-  const status = <CheckStatus label="Dependency check" check={repos.data.check} />;
-  if (repos.data.repos.length === 0)
+}
+
+function RepoList({ repos, check }: DependencyCheck) {
+  const status = <CheckStatus label="Dependency check" check={check} />;
+  if (repos.length === 0)
     return (
       <div className="flex flex-col gap-3">
         {status}
-        {repos.data.check.lastSuccessAt && (
+        {check.lastSuccessAt && (
           <EmptyState
             title="No known vulnerabilities in my repos"
             description="The lockfiles are checked once a day, once the GitHub read token is set."
@@ -146,7 +153,7 @@ function Dependencies() {
   return (
     <div className="flex flex-col gap-3">
       {status}
-      {repos.data.repos.map(({ repo, findings }) => (
+      {repos.map(({ repo, findings }) => (
         <section key={repo} aria-label={shortRepo(repo)} className="flex flex-col gap-1">
           <h3>
             {shortRepo(repo)}{' '}
@@ -186,16 +193,21 @@ function Dependencies() {
 
 function SecurityNews() {
   const news = useApiQuery<{ news: News[] }>(apiKey(NEWS_PATH), NEWS_PATH);
-  if (news.isPending) return <LoadingRegion label="Loading security news" />;
-  if (news.isError)
-    return <LoadFailed message={news.error.message} onRetry={() => void news.refetch()} />;
-  if (news.data.news.length === 0)
+  return (
+    <QueryResult query={news} label="Loading security news">
+      {(data) => <NewsList news={data.news} />}
+    </QueryResult>
+  );
+}
+
+function NewsList({ news }: { news: News[] }) {
+  if (news.length === 0)
     return (
       <EmptyState title="No security news yet" description="Feeds are read every two hours." />
     );
   return (
     <List aria-label="Security news">
-      {news.data.news.map((article) => (
+      {news.map((article) => (
         <ListItem key={article.id} className="flex-wrap items-start py-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <ExternalLink href={article.url}>{article.title}</ExternalLink>
