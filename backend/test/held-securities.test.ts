@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 
 import { Pool } from 'pg';
 
+import { topStories } from '../src/briefing/store.js';
 import {
   createHoldingsClient,
   holdingsQueue,
@@ -191,4 +192,46 @@ test('Economy stories that name a holding get the flag and rank first; other tab
       ['코스피 급락, 외국인 매도', false],
     ],
   );
+});
+
+test('an old held story loses its place at the top and stays out of a briefing that has fresh stories', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await saveHoldings(pool, [{ symbol: '005930', name: '삼성전자' }]);
+  await addStory(pool, 1, '삼성전자 지난주 실적 발표', 0.1);
+  await addStory(pool, 2, '코스피 급락, 외국인 매도', 0.5);
+  await addStory(pool, 3, '삼성전자 신제품 공개', 0.2);
+  const age = (title: string, interval: string) =>
+    pool.query('UPDATE stories SET published_at = now() - $2::interval WHERE title LIKE $1', [
+      title,
+      interval,
+    ]);
+  await age('%지난주%', '7 days');
+  await age('코스피%', '1 hour');
+  await age('%신제품%', '47 hours');
+  const query = {
+    topic: 'economy' as const,
+    q: '',
+    bookmarked: false,
+    unread: false,
+    limit: 10,
+    offset: 0,
+  };
+  assert.deepEqual(
+    (await listFeed(pool, query)).map((item) => [item.title, item.held]),
+    [
+      ['삼성전자 신제품 공개', true],
+      ['코스피 급락, 외국인 매도', false],
+      ['삼성전자 지난주 실적 발표', true],
+    ],
+  );
+  const economy = async () => (await topStories(pool)).economy.map((story) => story.title);
+  assert.deepEqual(await economy(), ['삼성전자 신제품 공개', '코스피 급락, 외국인 매도']);
+  // With nothing fresh the briefing shows what there is, hottest first.
+  await pool.query("UPDATE stories SET published_at = now() - interval '7 days'");
+  assert.deepEqual(await economy(), [
+    '코스피 급락, 외국인 매도',
+    '삼성전자 신제품 공개',
+    '삼성전자 지난주 실적 발표',
+  ]);
 });
