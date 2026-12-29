@@ -27,11 +27,20 @@ async function unlessStoryGone<T>(insert: Promise<T>): Promise<T | null> {
   }
 }
 
+/** Adds the tokens of one call to today's total. The total does not depend on the story still being there. */
+async function recordUsage(db: Db, tokens: number): Promise<void> {
+  await db.query(
+    `INSERT INTO summary_usage (day, tokens) VALUES ((now() AT TIME ZONE 'Asia/Seoul')::date, $1)
+     ON CONFLICT (day) DO UPDATE SET tokens = summary_usage.tokens + EXCLUDED.tokens`,
+    [tokens],
+  );
+}
+
 type Candidate = { id: number; url: string; sources: string };
 
 /**
  * Summarizes the top stories that have no summary yet, within the daily token budget (estimated tokens, counted per
- * Seoul day in `story_summaries`). Returns how many were made and why it stopped. A story that fails stays without a
+ * Seoul day in `summary_usage`). Returns how many were made and why it stopped. A story that fails stays without a
  * summary and shows its original title and link; the next run tries it again.
  */
 export async function summarizeTop(
@@ -39,15 +48,10 @@ export async function summarizeTop(
   ai: SharedAi,
   options: { dailyTokens: number; log: JobLog },
 ): Promise<{ made: number; stopped: 'done' | 'budget' | 'limit' }> {
-  const used = await db.query<{ used: number }>(
-    `SELECT COALESCE(SUM(tokens), 0)::int AS used FROM story_summaries
-      WHERE summarized_on = (now() AT TIME ZONE 'Asia/Seoul')::date`,
+  const used = await db.query<{ tokens: number }>(
+    `SELECT tokens FROM summary_usage WHERE day = (now() AT TIME ZONE 'Asia/Seoul')::date`,
   );
-  const wasted = await db.query<{ used: number }>(
-    `SELECT COALESCE(SUM(tokens), 0)::int AS used FROM summary_failures
-      WHERE failed_on = (now() AT TIME ZONE 'Asia/Seoul')::date`,
-  );
-  let spent = Number(used.rows[0]?.used ?? 0) + Number(wasted.rows[0]?.used ?? 0);
+  let spent = Number(used.rows[0]?.tokens ?? 0);
   const top = await db.query<Candidate>(
     `SELECT s.id, s.url,
             (SELECT string_agg(DISTINCT src.name, ', ') FROM articles a JOIN sources src ON src.id = a.source_id
@@ -85,14 +89,32 @@ export async function summarizeTop(
         sources: (story.sources ?? '').split(', ').filter(Boolean),
       });
       spent += result.tokens;
+      await recordUsage(db, result.tokens);
       // ON CONFLICT: the same link under another story id was summarized already, so nothing is stored twice.
-      const saved = await unlessStoryGone(
-        db.query(
-          `INSERT INTO story_summaries (story_id, url_key, summary_ko, tags, model, tokens)
-           VALUES ($1, $2, $3, $4::jsonb, $5, $6) ON CONFLICT DO NOTHING`,
-          [story.id, key, result.summary, JSON.stringify(result.tags), result.model, result.tokens],
-        ),
-      );
+      const save = (storyId: number) =>
+        unlessStoryGone(
+          db.query(
+            `INSERT INTO story_summaries (story_id, url_key, summary_ko, tags, model, tokens)
+             VALUES ($1, $2, $3, $4::jsonb, $5, $6) ON CONFLICT DO NOTHING`,
+            [
+              storyId,
+              key,
+              result.summary,
+              JSON.stringify(result.tags),
+              result.model,
+              result.tokens,
+            ],
+          ),
+        );
+      let saved = await save(story.id);
+      if (!saved) {
+        // Merged into another story during the call: the paid summary goes to the story that has the link now.
+        const holder = await db.query<{ story_id: number }>(
+          'SELECT story_id FROM articles WHERE url_key = $1 AND story_id IS NOT NULL LIMIT 1',
+          [key],
+        );
+        if (holder.rows[0]) saved = await save(holder.rows[0].story_id);
+      }
       if (!saved) options.log({ event: 'summary_story_gone', story: story.id });
       else if ((saved.rowCount ?? 0) > 0) made++;
     } catch (error) {
@@ -103,6 +125,7 @@ export async function summarizeTop(
       // One story failing must not stop the rest: remember it (its tokens count against the budget) and go on.
       const tokens = error instanceof SummaryFailed ? error.tokens : 0;
       spent += tokens;
+      if (tokens > 0) await recordUsage(db, tokens);
       await unlessStoryGone(
         db.query(
           `INSERT INTO summary_failures (story_id, attempts, tokens) VALUES ($1, 1, $2)

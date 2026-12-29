@@ -111,6 +111,7 @@ async function ownDatabase(t: TestContext) {
     '004_stories.sql',
     '011_summaries.sql',
     '021_summary_failures.sql',
+    '028_summary_usage.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -253,4 +254,26 @@ test('a story that is merged away during the run does not end it, whether its ca
   // Story 3 was gone before its turn, so shared-ai was not asked about it.
   assert.deepEqual(calls, ['Story 1', 'Story 2', 'Story 4']);
   assert.deepEqual(logs, ['summary_story_gone', 'summary_failed']);
+  // The daily total keeps the tokens of the two stories that are gone.
+  const usage = await pool.query<{ tokens: number }>('SELECT tokens FROM summary_usage');
+  assert.deepEqual(usage.rows, [{ tokens: 102 }]);
+});
+
+test('a summary made while its story was merged away is kept on the story that has the link now', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const ai: SharedAi = {
+    async summarize(input) {
+      if (input.title === 'Story 1') {
+        await pool.query('UPDATE articles SET story_id = 2 WHERE story_id = 1');
+        await pool.query('DELETE FROM stories WHERE id = 1');
+      }
+      return { summary: `about ${input.title}`, tags: [], model: 'shared-ai', tokens: 1 };
+    },
+  };
+  await summarizeTop(pool, ai, { dailyTokens: 1_000_000, log: quiet });
+  const kept = await pool.query(
+    'SELECT url_key, summary_ko FROM story_summaries WHERE story_id = 2',
+  );
+  assert.deepEqual(kept.rows, [{ url_key: 'a.example/1', summary_ko: 'about Story 1' }]);
 });

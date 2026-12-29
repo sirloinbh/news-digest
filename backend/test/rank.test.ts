@@ -6,9 +6,11 @@ import { test, type TestContext } from 'node:test';
 
 import { Pool } from 'pg';
 
+import { summarizeTop } from '../src/ai/summaries.js';
 import { buildStories, hotScore, type Ranked, titleSimilarity } from '../src/collect/rank.js';
 import { saveItems } from '../src/collect/store.js';
 import { refreshStories, topStories } from '../src/collect/stories.js';
+import { listFeed, setStoryState } from '../src/feed/store.js';
 
 // Ranking and story grouping (#4). The day below is made up: fixed articles, fixed clock.
 
@@ -227,7 +229,16 @@ async function ownDatabase(t: TestContext) {
     }
     await admin.end();
   });
-  for (const file of ['003_articles.sql', '004_stories.sql', '027_articles_per_source.sql']) {
+  for (const file of [
+    '003_articles.sql',
+    '004_stories.sql',
+    '027_articles_per_source.sql',
+    '011_summaries.sql',
+    '014_story_state.sql',
+    '017_feed_settings.sql',
+    '021_summary_failures.sql',
+    '028_summary_usage.sql',
+  ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
     );
@@ -351,4 +362,81 @@ test('two regroups at the same moment finish without an error and leave one stor
     'SELECT 1 FROM articles a JOIN stories s ON s.id = a.story_id WHERE s.title <> a.title',
   );
   assert.equal(mixed.rowCount, 0);
+});
+
+test('a merged story hands its bookmark, read mark and summary to the story that stays', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await pool.query(
+    "INSERT INTO sources (id, name) VALUES ('hacker-news', 'HN'), ('lobsters', 'Lobsters')",
+  );
+  const post = (url: string, title: string) => ({ ...link(10, 1), url, title });
+  const a = post('https://a.example/one', 'alpha beta gamma delta');
+  const b = post('https://b.example/two', 'wholly separate headline here');
+  await saveItems(pool, 'hacker-news', [a]);
+  await refreshStories(pool, NOW);
+  await saveItems(pool, 'hacker-news', [b]);
+  await refreshStories(pool, NOW);
+  const [storyA, storyB] = (
+    await pool.query<{ id: string }>('SELECT id FROM stories ORDER BY id')
+  ).rows.map((row) => Number(row.id));
+
+  // Story B is summarized first, then bookmarked and read; story A is only read, later than B.
+  let calls = 0;
+  const ai = {
+    summarize: () => {
+      calls++;
+      return Promise.resolve({ summary: 'about B', tags: ['b'], model: 'm', tokens: 40 });
+    },
+  };
+  await pool.query('UPDATE stories SET hot_score = CASE id WHEN $1 THEN 9 ELSE 1 END', [storyB]);
+  const run = () => summarizeTop(pool, ai, { dailyTokens: 1500, log: () => undefined });
+  assert.deepEqual(await run(), { made: 1, stopped: 'budget' });
+  await setStoryState(pool, storyB, { read: true, bookmarked: true });
+  await setStoryState(pool, storyA, { read: true });
+  const readB = await pool.query(
+    'SELECT read_at, bookmarked_at FROM story_state WHERE story_id = $1',
+    [storyB],
+  );
+  const used = () => pool.query<{ tokens: number }>('SELECT tokens FROM summary_usage');
+  assert.deepEqual((await used()).rows, [{ tokens: 40 }]);
+
+  // Another source carries A's headline under B's link, which joins the two.
+  await saveItems(pool, 'lobsters', [post('https://b.example/two', 'alpha beta gamma delta')]);
+  assert.equal(await refreshStories(pool, NOW), 1);
+  const saved = await listFeed(pool, {
+    topic: 'dev',
+    q: '',
+    bookmarked: true,
+    unread: false,
+    limit: 10,
+    offset: 0,
+  });
+  assert.deepEqual(
+    saved.map((item) => [item.id, item.summary, item.read, item.bookmarked]),
+    [[storyA, 'about B', true, true]],
+  );
+  const state = await pool.query('SELECT story_id, read_at, bookmarked_at FROM story_state');
+  assert.deepEqual(state.rows, [{ story_id: String(storyA), ...readB.rows[0] }]);
+  assert.deepEqual((await used()).rows, [{ tokens: 40 }]);
+  // The link has its summary, so another run with room in the budget asks for nothing.
+  await summarizeTop(pool, ai, { dailyTokens: 100_000, log: () => undefined });
+  assert.equal(calls, 1);
+});
+
+test('a story that keeps some of its articles keeps its own bookmark and summary', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await pool.query("INSERT INTO sources (id, name) VALUES ('hacker-news', 'HN')");
+  await saveItems(pool, 'hacker-news', [
+    { ...link(300, 1), url: 'https://a.example/1', title: 'alpha beta gamma delta' },
+    { ...link(5, 1), url: 'https://a.example/2', title: 'wholly separate headline here' },
+  ]);
+  // One story holds both articles, as after an older grouping rule; the regroup splits it.
+  await pool.query("INSERT INTO stories (title, url) VALUES ('both', 'https://a.example/1')");
+  await pool.query('UPDATE articles SET story_id = 1');
+  await setStoryState(pool, 1, { bookmarked: true });
+  assert.equal(await refreshStories(pool, NOW), 2);
+  const state = await pool.query<{ story_id: string }>('SELECT story_id FROM story_state');
+  assert.deepEqual(state.rows, [{ story_id: '1' }]);
 });
