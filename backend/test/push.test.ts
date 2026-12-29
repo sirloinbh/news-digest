@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import * as webpush from 'web-push';
+
 import { matchQueue } from '../src/jobs-postings/match-queue.js';
 import {
   briefingMessage,
@@ -208,4 +210,29 @@ test('a delivered briefing counts; no device or a failed send is retried; an emp
   const before = push.sent.length;
   assert.equal(await briefingNotifier(one, 'owner-1', push.send)(briefing()), true);
   assert.equal(push.sent.length, before);
+});
+
+test('a malformed VAPID value turns push off with one error line that does not repeat it', () => {
+  const keys = webpush.generateVAPIDKeys();
+  const good = {
+    VAPID_PUBLIC_KEY: keys.publicKey,
+    VAPID_PRIVATE_KEY: keys.privateKey,
+    VAPID_SUBJECT: 'mailto:me@example.com',
+  };
+  assert.ok(createPush(good, () => assert.fail('nothing to log')));
+  for (const [name, value] of [
+    ['VAPID_SUBJECT', 'me@example.com'],
+    ['VAPID_PUBLIC_KEY', 'not-a-public-key'],
+    ['VAPID_PRIVATE_KEY', 'not-a-private-key'],
+  ]) {
+    const lines: string[] = [];
+    const push = createPush({ ...good, [name]: value }, (entry) => {
+      lines.push(JSON.stringify(entry));
+    });
+    assert.equal(push, undefined);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /"level":"error".*push_config_invalid/);
+    for (const secret of [value, keys.publicKey, keys.privateKey])
+      assert.ok(!lines[0].includes(secret));
+  }
 });
