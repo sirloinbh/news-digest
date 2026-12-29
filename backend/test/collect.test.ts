@@ -17,7 +17,7 @@ import { refreshStories } from '../src/collect/stories.js';
 import type { Http, HttpResponse, Item } from '../src/collect/types.js';
 import { cleanUrl, urlKey } from '../src/collect/url.js';
 import { HttpError } from '../src/standard/http.js';
-import { NonRetryable } from '../src/standard/jobs.js';
+import { NonRetryable, wrapHandler } from '../src/standard/jobs.js';
 
 // Source adapters and the article store (#3). Every feed and API answer here is a made-up fixture: CI makes no network calls.
 
@@ -263,6 +263,32 @@ test('a 5xx or a 429 stays retryable', async () => {
       (error) => error instanceof HttpError && !(error instanceof NonRetryable),
     );
   }
+});
+
+test('a fetch that works on the retry writes no error line; one that never works writes one', async () => {
+  const lines: Record<string, unknown>[] = [];
+  const log = (line: Record<string, unknown>) => void lines.push(line);
+  let calls = 0;
+  const flaky: Http = {
+    get: () =>
+      ++calls === 1 ? Promise.reject(new HttpError(503, 'busy')) : Promise.resolve(ok(RSS)),
+  };
+  const { db } = recordingDb();
+  const noStories = { ...db, connect: () => Promise.resolve({ ...db, release: () => undefined }) };
+  const run = wrapHandler(collectQueue(noStories as never, kakaoTech, flaky, log), log);
+  const attempt = (retryCount: number) => ({ id: '1', name: 'q', data: {}, retryCount });
+  assert.equal((await run([attempt(0)]))[0].status, 'failed');
+  assert.equal((await run([attempt(1)]))[0].status, 'completed');
+  assert.deepEqual(
+    lines.filter((line) => line.level === 'error'),
+    [],
+  );
+  assert.ok(lines.some((line) => line.event === 'collect_failed' && line.level === 'warn'));
+
+  lines.length = 0;
+  const down = fakeHttp({ 'https://tech.kakao.com/feed/': new HttpError(503, 'busy') });
+  await wrapHandler(collectQueue(noStories as never, kakaoTech, down, log), log)([attempt(3)]);
+  assert.equal(lines.filter((line) => line.level === 'error').length, 1);
 });
 
 test('each source has its own queue name and cron', () => {

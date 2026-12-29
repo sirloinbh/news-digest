@@ -29,6 +29,10 @@ type Log = (line: string) => void;
 /** The push failure lines go to the same structured log as the jobs. */
 export const pushLog: Log = (message) => logJob({ level: 'error', event: 'push_failed', message });
 
+/** For a push whose job retries it: the job runner writes the error line when the last try fails too. */
+export const retriedPushLog: Log = (message) =>
+  logJob({ level: 'warn', event: 'push_failed', message });
+
 /**
  * `undefined` while the VAPID keys are not set (a user step): then nothing is pushed or marked. A malformed value turns
  * push off too, with one error line: it must not keep the whole API from starting. The error itself is not logged,
@@ -143,8 +147,9 @@ export function briefingMessage(briefing: Briefing): PushMessage | null {
 }
 
 /**
- * Delivers the briefing push; true when a device received it. A briefing with no story has nothing to say, so it counts
- * as delivered and is not retried all morning.
+ * Delivers the briefing push; one device that received it is enough. A briefing with no story has nothing to say, so it
+ * counts as delivered and is not retried all morning. With no subscribed device (or only ones the push service no
+ * longer knows) there is nobody to retry for.
  */
 export function briefingNotifier(
   db: PushDb,
@@ -154,7 +159,9 @@ export function briefingNotifier(
 ): NotifyBriefing {
   return async (briefing) => {
     const message = briefingMessage(briefing);
-    if (!message) return true;
-    return (await sendToUser(db, ownerUserId, send, message, { log })).sent > 0;
+    if (!message) return 'delivered';
+    const result = await sendToUser(db, ownerUserId, send, message, { log });
+    if (result.sent > 0) return 'delivered';
+    return result.failed > 0 ? 'failed' : 'no-device';
   };
 }
