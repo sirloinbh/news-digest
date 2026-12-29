@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 
-import { toast,Toaster } from '../../components/ui/sonner';
+import { toast, Toaster } from '../../components/ui/sonner';
 import { type FeedItem, FeedPage } from './feed-page';
 
 const item = (over: Partial<FeedItem>): FeedItem => ({
