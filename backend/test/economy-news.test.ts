@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { Pool } from 'pg';
 
 import { summarizeTop } from '../src/ai/summaries.js';
+import { makeBriefing, readBriefing } from '../src/briefing/store.js';
 import { collectQueue } from '../src/collect/queue.js';
 import {
   AI_BLOCKED_SOURCES,
@@ -167,6 +168,7 @@ async function ownDatabase(t: TestContext) {
     '014_story_state.sql',
     '017_feed_settings.sql',
     '019_held_securities.sql',
+    '015_briefings.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -292,4 +294,50 @@ test('a link stored by Naver and then by Hankyung shows both sources and outlive
   const [story] = await listFeed(pool, { ...query, forAi: true });
   assert.equal(story.title, 'Base rate held');
   assert.equal(story.sources.length, 1);
+});
+
+test('a stored briefing never holds a Naver title or link, before or after the retention', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const item = (url: string, title: string, score: number) => ({
+    url,
+    title,
+    author: null,
+    publishedAt: new Date(),
+    score,
+    comments: null,
+    tags: [],
+  });
+  await saveItems(pool, 'naver-news', [
+    item('https://n.news.naver.com/only', 'Only Naver has this one', 100),
+    item('https://a.example/rate', 'Base rate held (Naver copy)', 90),
+  ]);
+  await saveItems(pool, 'hankyung-economy', [
+    item('https://a.example/rate', 'Base rate held', 1),
+    item('https://a.example/won', 'Won gains against the dollar', 1),
+  ]);
+  await refreshStories(pool);
+  const { day, topics } = await makeBriefing(pool);
+  assert.deepEqual(
+    topics.economy.map((story) => story.title),
+    ['Base rate held', 'Won gains against the dollar'],
+  );
+
+  await pool.query("UPDATE articles SET first_seen_at = now() - interval '15 days'");
+  await pool.query('UPDATE briefings SET day = day - 15 WHERE day = $1', [day]);
+  const http: Http = {
+    get: () =>
+      Promise.resolve({ status: 200, body: naverBody([]), etag: null, lastModified: null }),
+  };
+  await collectQueue(pool, naverNews({ clientId: 'a', clientSecret: 'b' }), http, quiet).handler(
+    {},
+    job,
+  );
+  const stored = await pool.query<{ topics: string }>(
+    'SELECT topics::text AS topics FROM briefings',
+  );
+  assert.equal(stored.rowCount, 1);
+  assert.doesNotMatch(stored.rows[0].topics, /Only Naver|Naver copy|naver\.com/);
+  // The page still has the past day.
+  assert.equal((await readBriefing(pool, null))?.topics.economy.length, 2);
 });
