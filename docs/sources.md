@@ -7,6 +7,7 @@ Decisions: **Use** (no known blocker), **Use with conditions** (the conditions a
 ## Rules that apply to every adapter
 
 - Store title, link, source name, publish time and a short snippet or the source's own description. Never a full body, even when the feed carries one (`content:encoded`).
+- Articles and stories are deleted 90 days after their source last listed them, by a daily job (#119). A bookmarked story stays until its bookmark is removed. A source whose terms ask for less has its own limit (`retentionDays`: Naver 14 days), which also applies to bookmarked stories.
 - Show the source name and link back on every item.
 - Send a descriptive `User-Agent`, honour `ETag` and `Last-Modified`, and keep polling modest.
 - An adapter does not merge until its row says Use or Use with conditions.

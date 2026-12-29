@@ -7,6 +7,7 @@ import { createApp } from './app.js';
 import { briefingQueue } from './briefing/queue.js';
 import { createHttp } from './collect/http.js';
 import { ADAPTERS } from './collect/index.js';
+import { pruneQueue } from './collect/prune.js';
 import { collectQueue } from './collect/queue.js';
 import { dartDisclosures } from './collect/sources/dart.js';
 import { naverNews } from './collect/sources/economy-news.js';
@@ -143,6 +144,7 @@ void jobs.start(
           http,
           logJob,
         ),
+        pruneQueue(pool, logJob),
         ...POSTING_ADAPTERS.map((adapter) => postingQueue(pool, adapter, http, logJob)),
         matchQueue(
           pool,

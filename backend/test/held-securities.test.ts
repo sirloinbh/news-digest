@@ -206,7 +206,7 @@ test('an old held story loses its place at the top and stays out of a briefing t
       title,
       interval,
     ]);
-  await age('%지난주%', '7 days');
+  await age('%지난주%', '6 days');
   await age('코스피%', '1 hour');
   await age('%신제품%', '47 hours');
   const query = {
@@ -228,7 +228,7 @@ test('an old held story loses its place at the top and stays out of a briefing t
   const economy = async () => (await topStories(pool)).economy.map((story) => story.title);
   assert.deepEqual(await economy(), ['삼성전자 신제품 공개', '코스피 급락, 외국인 매도']);
   // With nothing fresh the briefing shows what there is, hottest first.
-  await pool.query("UPDATE stories SET published_at = now() - interval '7 days'");
+  await pool.query("UPDATE stories SET published_at = now() - interval '6 days'");
   assert.deepEqual(await economy(), [
     '코스피 급락, 외국인 매도',
     '삼성전자 신제품 공개',

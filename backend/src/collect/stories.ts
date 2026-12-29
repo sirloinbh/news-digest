@@ -5,9 +5,9 @@ import { withTransaction } from '../standard/db.js';
 import { buildStories, type Ranked } from './rank.js';
 
 /** A story whose articles are all older than this is left as it is: its grouping and score stop changing. */
-const WINDOW_DAYS = 7;
-/** The advisory lock of the regroup (the issue that added it): any fixed number no other lock of this app uses. */
-const REGROUP_LOCK = 114;
+export const WINDOW_DAYS = 7;
+/** The advisory lock of the regroup and the prune (the issue that added it): any fixed number no other lock of this app uses. */
+export const REGROUP_LOCK = 114;
 
 type ArticleRow = {
   id: number;
