@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 
 import { Toaster } from '../../components/ui/sonner';
+import { createQueryClient } from '../../lib/query';
 import { type JobPosting, JobsPage } from './jobs-page';
 
 const filters = { keywords: ['node'], region: '서울', experienceYears: 3 };
@@ -25,7 +26,10 @@ const posting = (over: Partial<JobPosting>): JobPosting => ({
   ...over,
 });
 
-function renderPage(handler: (url: string, init?: RequestInit) => unknown) {
+function renderPage(
+  handler: (url: string, init?: RequestInit) => unknown,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal(
     'fetch',
@@ -38,9 +42,7 @@ function renderPage(handler: (url: string, init?: RequestInit) => unknown) {
     }),
   );
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <JobsPage />
       <Toaster />
     </QueryClientProvider>,
@@ -183,4 +185,23 @@ test('a failed save shows its reason in the open dialog, and the next try starts
   await waitFor(() => expect(screen.getByText('Backend developer').closest('li')).toHaveFocus());
   fireEvent.click(screen.getByRole('button', { name: 'Save to applications' }));
   expect(within(await screen.findByRole('dialog')).getByRole('alert')).toBeEmptyDOMElement();
+});
+
+test('a save also refreshes the list in the other order, which was loaded before it', async () => {
+  let saved = false;
+  renderPage((url, init) => {
+    if (url.includes('job-filters')) return filters;
+    if (init?.method === 'POST') {
+      saved = true;
+      return { applicationId: 9, duplicate: false };
+    }
+    return { postings: [posting({ savedApplicationId: saved ? 9 : null })] };
+  }, createQueryClient());
+  await screen.findByText('Backend developer');
+  fireEvent.click(screen.getByRole('radio', { name: 'Best match' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Save to applications' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Saved')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'Newest' }));
+  expect(await screen.findByText('Saved')).toBeInTheDocument();
 });
