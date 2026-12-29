@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { clipText } from '../collect/text.js';
 import { seoulDate } from './filters.js';
+import { addFound } from './found-by.js';
 import type { Posting, PostingAdapter } from './types.js';
 
 // Saramin Open API (docs/sources.md: Use with conditions): personal use, under 500 requests a day, show the credit,
@@ -96,7 +97,7 @@ export const saramin: PostingAdapter = {
       const response = await http.get(`${ENDPOINT}?${query}`);
       const { jobs } = answer.parse(JSON.parse(response.body));
       if ((jobs.total ?? jobs.job.length) > jobs.job.length) complete = false;
-      for (const job of jobs.job) postings.set(String(job.id), toPosting(job));
+      for (const job of jobs.job) addFound(postings, toPosting(job), keyword);
     }
     return { postings: [...postings.values()], complete };
   },

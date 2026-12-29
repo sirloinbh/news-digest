@@ -2,6 +2,7 @@ import { XMLParser } from 'fast-xml-parser';
 
 import { clipText } from '../collect/text.js';
 import { cleanUrl } from '../collect/url.js';
+import { addFound } from './found-by.js';
 import type { Posting, PostingAdapter } from './types.js';
 
 // Work24 (고용24) job posting Open API (docs/sources.md: Use with conditions). The key is issued after sign-up and is
@@ -64,7 +65,7 @@ export const work24: PostingAdapter = {
       if (Number(root.total ?? wanted.length) > wanted.length) complete = false;
       for (const node of wanted) {
         const posting = toPosting(node);
-        if (posting) postings.set(posting.externalId, posting);
+        if (posting) addFound(postings, posting, keyword);
       }
     }
     return { postings: [...postings.values()], complete };

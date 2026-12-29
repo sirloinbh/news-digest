@@ -4,7 +4,6 @@ import type { Http } from '../collect/types.js';
 import type { Db } from '../routes/shared.js';
 import { HttpError } from '../standard/http.js';
 import { type JobLog, type JobQueue, NonRetryable } from '../standard/jobs.js';
-import { matchesFilters } from './filters.js';
 import { readFilters, savePostings } from './store.js';
 import type { PostingAdapter } from './types.js';
 
@@ -39,14 +38,12 @@ export function postingQueue(
       }
       const startedAt = new Date();
       try {
-        const result = await adapter.fetch(http, key, filters.keywords);
-        const postings = adapter.needsKeywords
-          ? result.postings.filter((posting) => matchesFilters(posting, filters))
-          : result.postings;
+        const { postings, complete } = await adapter.fetch(http, key, filters.keywords);
         await ensureSource(db, source);
         const saved = await savePostings(db, adapter.id, postings, {
           startedAt,
-          complete: result.complete,
+          complete,
+          keywords: filters.keywords,
         });
         await recordSuccess(db, source, {
           itemCount: postings.length,
