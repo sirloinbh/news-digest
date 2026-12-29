@@ -327,3 +327,20 @@ test('saving the same items again adds nothing, and a duplicate link inside one 
     { title: 'Two', score: null, comments: null },
   ]);
 });
+
+test('the first run of a source on an empty database stores its items without an error', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const http = fakeHttp({ 'https://tech.kakao.com/feed/': ok(RSS) });
+  const lines: Record<string, unknown>[] = [];
+  const queue = collectQueue(pool, kakaoTech, http, (line) => lines.push(line));
+  assert.deepEqual(await queue.handler({}, job), { fetched: 1, added: 1 });
+  assert.deepEqual(
+    lines.filter((line) => line.level === 'error'),
+    [],
+  );
+  const stored = await pool.query(
+    'SELECT s.id, s.last_error, a.title FROM sources s JOIN articles a ON a.source_id = s.id',
+  );
+  assert.deepEqual(stored.rows, [{ id: 'kakao-tech', last_error: null, title: 'Hello world' }]);
+});
