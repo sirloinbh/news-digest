@@ -223,3 +223,34 @@ test('failed calls count against the budget and a story is tried at most twice a
   const result = await summarizeTop(pool, fakeAi(1), { dailyTokens: 2000, log: quiet });
   assert.equal(result.made, 0);
 });
+
+test('a story that is merged away during the run does not end it, whether its call succeeds or fails', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const calls: string[] = [];
+  const logs: string[] = [];
+  const remove = async (title: string) => {
+    await pool.query('DELETE FROM articles WHERE title = $1', [title]);
+    await pool.query('DELETE FROM stories WHERE title = $1', [title]);
+  };
+  const ai: SharedAi = {
+    async summarize(input) {
+      calls.push(input.title);
+      if (input.title === 'Story 1') await remove('Story 1');
+      if (input.title === 'Story 2') {
+        await remove('Story 2');
+        await remove('Story 3');
+        throw new SummaryFailed('unusable', 100);
+      }
+      return { summary: 's', tags: [], model: 'shared-ai', tokens: 1 };
+    },
+  };
+  const result = await summarizeTop(pool, ai, {
+    dailyTokens: 1_000_000,
+    log: (entry) => void logs.push(String(entry.event)),
+  });
+  assert.deepEqual(result, { made: 1, stopped: 'done' });
+  // Story 3 was gone before its turn, so shared-ai was not asked about it.
+  assert.deepEqual(calls, ['Story 1', 'Story 2', 'Story 4']);
+  assert.deepEqual(logs, ['summary_story_gone', 'summary_failed']);
+});

@@ -321,3 +321,34 @@ test('a link that a second source brings up weeks later joins the story it alrea
   assert.equal(Number(after[0].id), Number(before.id));
   assert.equal(after[0].sourceCount, 2);
 });
+
+test('two regroups at the same moment finish without an error and leave one story per group', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await pool.query(
+    "INSERT INTO sources (id, name) VALUES ('hacker-news', 'HN'), ('dev-to', 'dev')",
+  );
+  // Five rounds of new articles, so the overlap does not depend on one lucky moment.
+  for (let round = 1; round <= 5; round++) {
+    const items = Array.from({ length: 40 }, (_, i) => ({
+      ...link(10 + i, 1),
+      url: `https://a.example/${round}/${i}`,
+      title: `word${round}x${i} other${round}x${i} third${round}x${i}`,
+    }));
+    await saveItems(pool, 'hacker-news', items);
+    await saveItems(pool, 'dev-to', items);
+    const counts = await Promise.all([refreshStories(pool, NOW), refreshStories(pool, NOW)]);
+    assert.deepEqual(counts, [40 * round, 40 * round]);
+  }
+  const state = await pool.query<{ stories: number; used: number; loose: number }>(
+    `SELECT (SELECT count(*) FROM stories)::int AS stories,
+            (SELECT count(DISTINCT story_id) FROM articles)::int AS used,
+            (SELECT count(*) FROM articles WHERE story_id IS NULL)::int AS loose`,
+  );
+  assert.deepEqual(state.rows[0], { stories: 200, used: 200, loose: 0 });
+  // The stories created in one statement each got the title of their own articles.
+  const mixed = await pool.query(
+    'SELECT 1 FROM articles a JOIN stories s ON s.id = a.story_id WHERE s.title <> a.title',
+  );
+  assert.equal(mixed.rowCount, 0);
+});
