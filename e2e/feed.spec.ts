@@ -52,7 +52,8 @@ for (const size of [
     const more = page.getByRole('button', { name: 'Show more' });
     for (const last of [60, 90, 120]) {
       await more.click();
-      await expect(page.getByText(`Paged story ${last}`, { exact: true })).toBeVisible();
+      const story = `Paged story ${last} (opens in a new tab)`;
+      await expect(page.getByRole('link', { name: story, exact: true })).toBeVisible();
       await expect(more).toBeFocused();
     }
     await more.click();
