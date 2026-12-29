@@ -21,20 +21,32 @@ const item = (over: Partial<FeedItem>): FeedItem => ({
   ...over,
 });
 
+/** `items` answers a feed request; when it throws, the server answers 500. */
 function renderPage(items: (url: string) => FeedItem[]) {
   const calls: { url: string; method: string; body?: string }[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string, init?: RequestInit) => {
       calls.push({ url, method: init?.method ?? 'GET', body: init?.body as string | undefined });
+      const feed = () => {
+        try {
+          return { items: items(url) };
+        } catch {
+          return null;
+        }
+      };
       const body = url.includes('/api/health')
         ? { status: 'ok' }
         : url.includes('/api/feed-settings')
           ? { stack: ['react'], muted: ['crypto'] }
           : url.includes('/state')
             ? { ok: true }
-            : { items: items(url) };
-      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+            : feed();
+      return Promise.resolve(
+        body
+          ? new Response(JSON.stringify(body), { status: 200 })
+          : new Response(JSON.stringify({ error: 'The page failed' }), { status: 500 }),
+      );
     }),
   );
   render(
@@ -136,4 +148,92 @@ test('the stack and muted words load, save as lists and refresh the feed', async
     }),
   );
   expect(await screen.findByText('Saved. The feed uses the new words now.')).toBeInTheDocument();
+});
+
+/** The page a feed request asks for, out of `total` stories, as the API cuts it. */
+function pageOf(url: string, total: number, title = (id: number) => `Story ${id}`): FeedItem[] {
+  const params = new URL(url, 'http://localhost').searchParams;
+  const start = Number(params.get('offset') ?? 0);
+  const end = Math.min(total, start + Number(params.get('limit')));
+  return Array.from({ length: Math.max(0, end - start) }, (_, i) =>
+    item({ id: start + i + 1, title: title(start + i + 1) }),
+  );
+}
+const feedCalls = (calls: { url: string }[]) =>
+  calls.filter((c) => c.url.startsWith('/api/feed?')).map((c) => new URL(c.url, 'http://x'));
+
+test('Show more loads the next pages past 100 stories, and a bookmark refreshes all of them', async () => {
+  const calls = renderPage((url) => pageOf(url, 140));
+  await screen.findByText('Story 30');
+  const list = screen.getByRole('list', { name: 'Stories' });
+  const more = screen.getByRole('button', { name: 'Show more' });
+  for (const last of [60, 90, 120]) {
+    fireEvent.click(more);
+    await screen.findByText(`Story ${last}`);
+    // The same elements stay on the page, so the rows and the keyboard focus are kept.
+    expect(screen.getByRole('list', { name: 'Stories' })).toBe(list);
+    expect(more).toBeInTheDocument();
+    await waitFor(() => expect(more).toHaveTextContent('Show more'));
+  }
+  expect(screen.getAllByRole('listitem')).toHaveLength(120);
+  fireEvent.click(more);
+  expect(await screen.findByText('All 140 loaded')).toBeInTheDocument();
+  expect(feedCalls(calls).every((url) => url.searchParams.get('limit') === '30')).toBe(true);
+
+  const before = feedCalls(calls).length;
+  fireEvent.click(screen.getByRole('button', { name: 'Bookmark: Story 100' }));
+  await waitFor(() => expect(feedCalls(calls)).toHaveLength(before + 5));
+  expect(screen.getByText('Story 140')).toBeInTheDocument();
+});
+
+test('a story that moved to the next page meanwhile is listed once', async () => {
+  // The second page starts with the last story of the first one.
+  renderPage((url) =>
+    url.includes('offset=30')
+      ? [item({ id: 30, title: 'Story 30' }), item({ id: 31, title: 'Story 31' })]
+      : pageOf(url, 60),
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  await screen.findByText('Story 31');
+  expect(screen.getAllByText('Story 30')).toHaveLength(1);
+});
+
+test('a next page that fails keeps the loaded stories and can be tried again', async () => {
+  let broken = true;
+  renderPage((url) => {
+    if (url.includes('offset=30') && broken) throw new Error('500');
+    return pageOf(url, 40);
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  expect(await screen.findByText('The page failed')).toHaveAttribute('role', 'alert');
+  expect(screen.getByText('Story 1')).toBeInTheDocument();
+  broken = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Story 40')).toBeInTheDocument();
+  expect(screen.queryByText('The page failed')).not.toBeInTheDocument();
+});
+
+test('typing a word sends one search, and the old stories stay until the new ones are there', async () => {
+  const calls = renderPage((url) =>
+    url.includes('q=') ? [item({ id: 99, title: 'Found story' })] : [item({ title: 'Old story' })],
+  );
+  await screen.findByText('Old story');
+  const word = 'typescript';
+  for (let end = 1; end <= word.length; end++) {
+    fireEvent.change(screen.getByLabelText('Search titles and summaries'), {
+      target: { value: word.slice(0, end) },
+    });
+    expect(screen.getByText('Old story')).toBeInTheDocument();
+  }
+  // Watches every change of the page: the loading placeholder must never replace the list.
+  let sawPlaceholder = false;
+  const observer = new MutationObserver(() => {
+    sawPlaceholder ||= screen.queryByRole('status', { name: 'Loading stories' }) !== null;
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  expect(await screen.findByText('Found story')).toBeInTheDocument();
+  observer.disconnect();
+  expect(sawPlaceholder).toBe(false);
+  const searches = feedCalls(calls).flatMap((url) => url.searchParams.get('q') ?? []);
+  expect(searches).toEqual([word]);
 });
