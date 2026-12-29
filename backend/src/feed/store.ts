@@ -1,4 +1,5 @@
 import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
+import { WINDOW_DAYS } from '../collect/stories.js';
 import { readHeldWords } from '../economy/holdings.js';
 import type { Db } from '../routes/shared.js';
 import { keywordPattern, readSettings } from './settings.js';
@@ -61,6 +62,8 @@ const STACK_BOOST = 1.5;
 /** A story that names a held security comes first only while it is this new; after that its score decides. */
 const FRESH_HOURS = 48;
 const FRESH = `COALESCE(s.published_at, s.first_seen_at) > now() - interval '${FRESH_HOURS} hours'`;
+/** The stories that are still regrouped and scored; an older one keeps its last score, so it says nothing any more. */
+const SCORED = `COALESCE(s.published_at, s.first_seen_at) > now() - interval '${WINDOW_DAYS} days'`;
 
 /** Escapes `%`, `_` and `\` so a search term is matched literally by ILIKE. */
 const likePattern = (term: string) => `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -68,7 +71,8 @@ const likePattern = (term: string) => `%${term.replace(/[\\%_]/g, (c) => `\\${c}
 /**
  * One page of the feed: the hottest stories of a topic, with the summary, the read and bookmark state and the source
  * names. The search matches titles and summaries. `dev` is every story that has an article from a source that no
- * other topic lists; the other topics need an article from one of their sources.
+ * other topic lists; the other topics need an article from one of their sources. Only a search and the bookmarks look
+ * at stories older than the scored window.
  */
 export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
   const params: unknown[] = [];
@@ -107,6 +111,7 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
     );
   }
   if (query.freshOnly) where.push(FRESH);
+  else if (!query.q && !query.bookmarked) where.push(SCORED);
   if (query.q) {
     const pattern = add(likePattern(query.q));
     where.push(`(s.title ILIKE ${pattern} OR m.summary_ko ILIKE ${pattern})`);
