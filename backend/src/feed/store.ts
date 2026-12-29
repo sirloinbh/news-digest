@@ -37,6 +37,8 @@ export type FeedQuery = {
    * link (rank.ts `lead`), so it stays.
    */
   toKeep?: boolean;
+  /** Only stories published in the last `FRESH_HOURS`. */
+  freshOnly?: boolean;
 };
 
 type Row = {
@@ -56,6 +58,9 @@ type Row = {
 
 /** A story about my stack ranks as if it were this much hotter. */
 const STACK_BOOST = 1.5;
+/** A story that names a held security comes first only while it is this new; after that its score decides. */
+const FRESH_HOURS = 48;
+const FRESH = `COALESCE(s.published_at, s.first_seen_at) > now() - interval '${FRESH_HOURS} hours'`;
 
 /** Escapes `%`, `_` and `\` so a search term is matched literally by ILIKE. */
 const likePattern = (term: string) => `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -101,6 +106,7 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
       `EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id <> ALL(${add([...AI_BLOCKED_SOURCES])}::text[]))`,
     );
   }
+  if (query.freshOnly) where.push(FRESH);
   if (query.q) {
     const pattern = add(likePattern(query.q));
     where.push(`(s.title ILIKE ${pattern} OR m.summary_ko ILIKE ${pattern})`);
@@ -120,7 +126,7 @@ export async function listFeed(db: Db, query: FeedQuery): Promise<FeedItem[]> {
        LEFT JOIN story_summaries m ON m.story_id = s.id
        LEFT JOIN story_state st ON st.story_id = s.id
       WHERE ${where.join(' AND ')}
-      ORDER BY (CASE WHEN ${heldTest} THEN 1 ELSE 0 END) DESC,
+      ORDER BY (CASE WHEN ${heldTest} AND ${FRESH} THEN 1 ELSE 0 END) DESC,
                s.hot_score * (CASE WHEN ${stackTest} THEN ${STACK_BOOST} ELSE 1 END) DESC,
                s.published_at DESC NULLS LAST, s.id
       LIMIT ${limit} OFFSET ${offset}`,

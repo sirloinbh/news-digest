@@ -1,4 +1,4 @@
-import { listFeed } from '../feed/store.js';
+import { type FeedQuery, listFeed } from '../feed/store.js';
 import { type Topic, TOPICS } from '../feed/topics.js';
 import type { Db } from '../routes/shared.js';
 
@@ -20,14 +20,17 @@ export type Briefing = {
 
 type Row = { day: string; topics: Record<Topic, BriefingStory[]>; notified_at: Date | null };
 
-/** The top stories of every topic right now, hottest first. */
+/**
+ * The top stories of every topic right now, hottest first. Economy shows older stories only when it has no fresh one:
+ * market news of last week says nothing about this morning.
+ */
 export async function topStories(
   db: Db,
   options: { forAi?: boolean; toKeep?: boolean } = {},
 ): Promise<Record<Topic, BriefingStory[]>> {
   const topics = {} as Record<Topic, BriefingStory[]>;
   for (const topic of TOPICS) {
-    const items = await listFeed(db, {
+    const query: FeedQuery = {
       topic,
       q: '',
       bookmarked: false,
@@ -36,7 +39,9 @@ export async function topStories(
       offset: 0,
       forAi: options.forAi,
       toKeep: options.toKeep,
-    });
+    };
+    let items = await listFeed(db, { ...query, freshOnly: topic === 'economy' });
+    if (topic === 'economy' && items.length === 0) items = await listFeed(db, query);
     topics[topic] = items.map(({ id, title, url, summary, sources }) => ({
       id,
       title,
