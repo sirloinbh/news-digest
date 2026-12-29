@@ -43,7 +43,9 @@ export function collectQueue(
           log({ event: 'collect_not_modified', source: adapter.id });
           return { notModified: true };
         }
-        const added = await saveItems(db, adapter.id, result.items);
+        const added = await saveItems(db, adapter.id, result.items, {
+          recurring: adapter.recurring,
+        });
         if (adapter.retentionDays !== undefined) {
           await db.query(
             'DELETE FROM articles WHERE source_id = $1 AND first_seen_at < now() - make_interval(days => $2::int)',

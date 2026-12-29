@@ -44,5 +44,7 @@ export type Adapter = {
   cron: string;
   /** Articles of this source are deleted after this many days (a source whose terms limit storage). */
   retentionDays?: number;
+  /** The same link can be news again (a repository that rises once more), so a later sighting may renew its article. */
+  recurring?: boolean;
   fetch(http: Http, conditional: Conditional): Promise<FetchResult>;
 };

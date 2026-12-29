@@ -77,6 +77,7 @@ test('rising repositories are ranked by the gain since last week, and a new one 
   );
   assert.equal(result.items[0].title, 'new/fresh: About new/fresh');
   assert.equal(result.items[0].author, 'new');
+  assert.equal(result.items[0].publishedAt?.getTime(), NOW.getTime());
   assert.deepEqual(result.items[0].tags, ['github', 'typescript', 'react']);
   // Every repository seen is recorded, rising or not.
   assert.deepEqual(recorded[0].map((c) => c.name).sort(), [

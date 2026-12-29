@@ -59,7 +59,6 @@ const repo = z.object({
   description: z.string().nullable().optional(),
   stargazers_count: z.number(),
   created_at: z.string().optional(),
-  pushed_at: z.string().nullable().optional(),
   topics: z.array(z.string()).max(50).optional(),
   owner: z.object({ login: z.string().optional() }).optional(),
 });
@@ -85,6 +84,7 @@ export function githubRising(options: {
     id: 'github-rising',
     name: 'GitHub rising',
     cron: '50 5 * * *',
+    recurring: true,
     async fetch(http) {
       const now = (options.now ?? (() => new Date()))();
       const since = isoDay(new Date(now.getTime() - NEW_DAYS * 86_400_000));
@@ -120,7 +120,8 @@ export function githubRising(options: {
             url: r.html_url,
             title: about ? `${r.full_name}: ${about}` : r.full_name,
             author: r.owner?.login ?? null,
-            publishedAt: asDate(r.pushed_at) ?? created,
+            // The news is that it rises now, not when its last commit was.
+            publishedAt: now,
             score: gain,
             comments: null,
             tags: ['github', ...(r.topics ?? []).slice(0, 5)],
