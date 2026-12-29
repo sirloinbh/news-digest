@@ -64,6 +64,27 @@ test('a refusal from shared-ai becomes an error without the token', async () => 
   );
 });
 
+test('no answer of shared-ai reaches the browser as a 4xx, so a wrong token never looks like a lost session', async () => {
+  const answers: [() => Promise<Response>, number][] = [
+    [() => Promise.resolve(new Response('no SECRET', { status: 401 })), 502],
+    [() => Promise.resolve(new Response('no SECRET', { status: 403 })), 502],
+    [() => Promise.resolve(new Response('', { status: 404 })), 502],
+    [() => Promise.resolve(new Response('', { status: 500 })), 502],
+    [() => Promise.resolve(new Response('', { status: 429 })), 503],
+    [() => Promise.resolve(new Response('', { status: 503 })), 503],
+    [() => Promise.resolve(new Response('{"result":{}}', { status: 200 })), 502],
+    [() => Promise.resolve(new Response('<html>', { status: 200 })), 502],
+    [() => Promise.reject(new TypeError('fetch failed SECRET')), 503],
+  ];
+  for (const [fetchImpl, status] of answers) {
+    const saver = createApplicationSaver({ url: 'http://x', token: 'SECRET', fetchImpl });
+    const result = await post(fakePool(row).pool, saver, '/api/job-postings/5/save');
+    assert.equal(result.status, status);
+    assert.match(String(result.body.error), /^shared-ai /);
+    assert.ok(!String(result.body.error).includes('SECRET'));
+  }
+});
+
 function fakePool(row: Record<string, unknown> | null) {
   const updates: unknown[][] = [];
   const pool = {

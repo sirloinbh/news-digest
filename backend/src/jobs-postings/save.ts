@@ -29,6 +29,21 @@ const envelope = z.object({
   result: z.union([answer, z.object({ result: answer })]),
 });
 
+/**
+ * The answer for the browser when shared-ai refuses. Its status is never passed on: the browser reads a 401 as the end
+ * of my own session, and a 400 or 404 as a mistake in my request.
+ */
+function refused(status: number): HttpError {
+  if (status === 401 || status === 403)
+    return new HttpError(
+      502,
+      `shared-ai refused the save (${status}). Check the service token and its permission`,
+    );
+  if (status === 429 || status === 503)
+    return new HttpError(503, `shared-ai is busy or unavailable (${status}). Try again later`);
+  return new HttpError(502, `shared-ai could not save the posting (${status})`);
+}
+
 export function createApplicationSaver(options: {
   url: string;
   token: string;
@@ -45,13 +60,14 @@ export function createApplicationSaver(options: {
           body: JSON.stringify({ input: application, actingUser }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         },
-      );
-      if (!response.ok)
-        throw new HttpError(
-          response.status === 403 ? 502 : response.status,
-          `shared-ai answered ${response.status}`,
-        );
-      const { result } = envelope.parse(await response.json());
+      ).catch(() => {
+        throw new HttpError(503, 'shared-ai did not answer. Try again later');
+      });
+      if (!response.ok) throw refused(response.status);
+      const parsed = envelope.safeParse(await response.json().catch(() => null));
+      if (!parsed.success)
+        throw new HttpError(502, 'shared-ai sent an answer this app cannot read');
+      const { result } = parsed.data;
       const done = 'application' in result ? result : result.result;
       return { applicationId: done.application.id, duplicate: done.duplicate };
     },

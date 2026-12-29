@@ -1,9 +1,10 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 
 import { BusyButton } from '../../components/busy-button/busy-button';
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
 import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { toastSaved } from '../../components/toasts/toasts';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { ConfirmDialog } from '../../components/ui/confirm-dialog';
@@ -122,19 +123,19 @@ function FilterForm({ filters }: { filters: JobFilters }) {
 const HIGH_MATCH = 70;
 
 function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'match' }) {
-  const { notice, status, error, clear } = useNotice();
+  // The row whose posting is being saved: focus goes back to it, because its Save button is gone after a save.
+  const savingRow = useRef<HTMLElement | null>(null);
   const [saving, setSaving] = useState<JobPosting | null>(null);
   const save = useApiMutation<{ applicationId: number; duplicate: boolean }, number>(
     (id) => ({ path: `${POSTINGS_PATH}/${id}/save` }),
     {
       invalidate: [apiKey(POSTINGS_PATH, state, sort)],
       onSuccess: (data) =>
-        status(
+        toastSaved(
           data.duplicate
             ? 'This posting was already in your applications.'
             : 'Saved as a draft in your applications.',
         ),
-      onError: error,
     },
   );
   const postings = useApiQuery<{ postings: JobPosting[] }>(
@@ -156,7 +157,6 @@ function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'ma
   }
   return (
     <>
-      <Notice notice={notice} />
       <ConfirmDialog
         open={saving !== null}
         onOpenChange={(open) => {
@@ -164,20 +164,24 @@ function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'ma
         }}
         title="Save to your applications?"
         description={
-          saving
-            ? `${saving.company} · ${saving.title}${saving.deadline ? ` · Deadline ${saving.deadline}` : ''}. A draft with its link and deadline is added in Dev Career Portfolio.`
-            : undefined
+          saving ? (
+            <>
+              {`${saving.company} · ${saving.title}${saving.deadline ? ` · Deadline ${saving.deadline}` : ''}. A draft with its link and deadline is added in Dev Career Portfolio.`}
+              {/* The dialog stays open after a failed save and covers the page, so the reason is shown here. */}
+              <span role="alert" className="block text-destructive">
+                {save.isError ? `Not saved: ${save.error.message}` : null}
+              </span>
+            </>
+          ) : undefined
         }
         confirmLabel="Save"
         destructive={false}
-        onConfirm={() => {
-          clear();
-          return saving ? save.mutateAsync(saving.id) : undefined;
-        }}
+        onConfirm={() => (saving ? save.mutateAsync(saving.id) : undefined)}
+        returnFocusRef={savingRow}
       />
       <List aria-label={state === 'open' ? 'Open postings' : 'Closed postings'}>
         {postings.data.postings.map((posting) => (
-          <ListItem key={posting.id} className="flex-wrap items-start py-3">
+          <ListItem key={posting.id} tabIndex={-1} className="flex-wrap items-start py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <ExternalLink href={posting.url}>{posting.title}</ExternalLink>
               <p className="text-caption text-muted-foreground">
@@ -220,7 +224,15 @@ function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'ma
               <Badge variant="secondary">Saved</Badge>
             ) : (
               !posting.closedAt && (
-                <Button variant="outline" size="sm" onClick={() => setSaving(posting)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={(event) => {
+                    savingRow.current = event.currentTarget.closest('li');
+                    save.reset();
+                    setSaving(posting);
+                  }}
+                >
                   Save to applications
                 </Button>
               )
