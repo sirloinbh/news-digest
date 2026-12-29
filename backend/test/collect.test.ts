@@ -13,6 +13,7 @@ import { cisaKev } from '../src/collect/sources/cisa-kev.js';
 import { hackerNews } from '../src/collect/sources/hacker-news.js';
 import { kakaoTech } from '../src/collect/sources/kakao-tech.js';
 import { saveItems } from '../src/collect/store.js';
+import { refreshStories } from '../src/collect/stories.js';
 import type { Http, HttpResponse, Item } from '../src/collect/types.js';
 import { cleanUrl, urlKey } from '../src/collect/url.js';
 import { HttpError } from '../src/standard/http.js';
@@ -333,6 +334,56 @@ async function ownDatabase(t: TestContext) {
   }
   return pool;
 }
+
+test('an item of a recurring source is ranked again after a month; other sources keep their first time', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await pool.query("INSERT INTO sources (id, name) VALUES ('github-rising', 'R'), ('s', 'S')");
+  const repo = (title: string) => ({
+    ...item('https://github.com/a/b', title),
+    publishedAt: new Date(),
+    score: 50,
+  });
+  // A headline of its own, or the two would be one story.
+  const post = (title: string) => ({
+    ...item('https://a.example/post', title),
+    publishedAt: new Date(),
+  });
+  const save = async (title: string) => {
+    await saveItems(pool, 'github-rising', [repo(title)], { recurring: true });
+    await saveItems(pool, 's', [post(`${title.split(' ')[0]} post about gardening`)]);
+  };
+  const read = async () => {
+    const rows = await pool.query<{ source_id: string; title: string; days: number }>(
+      `SELECT source_id, title, EXTRACT(day FROM now() - published_at)::int AS days
+         FROM articles ORDER BY source_id`,
+    );
+    return rows.rows.map((row) => [row.source_id, row.title, row.days]);
+  };
+  await save('First words here');
+  await refreshStories(pool);
+  const first = await pool.query('SELECT id FROM stories WHERE url LIKE $1', ['%github%']);
+
+  // Three days later it is still in the window: nothing is renewed, so the story goes on ageing.
+  await pool.query("UPDATE articles SET published_at = now() - interval '3 days'");
+  await save('Second words here');
+  assert.deepEqual(await read(), [
+    ['github-rising', 'First words here', 3],
+    ['s', 'First post about gardening', 3],
+  ]);
+
+  // A month later its story has long lost its score. Rising again brings the same story back.
+  await pool.query("UPDATE articles SET published_at = now() - interval '30 days'");
+  await pool.query('UPDATE stories SET hot_score = 0');
+  await save('Third words here');
+  assert.deepEqual(await read(), [
+    ['github-rising', 'Third words here', 0],
+    ['s', 'First post about gardening', 30],
+  ]);
+  await refreshStories(pool);
+  const hot = await pool.query('SELECT id, title FROM stories ORDER BY hot_score DESC LIMIT 1');
+  assert.deepEqual(hot.rows, [{ id: first.rows[0].id, title: 'Third words here' }]);
+});
 
 test('saving the same items again adds nothing, and a duplicate link inside one batch is stored once', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');

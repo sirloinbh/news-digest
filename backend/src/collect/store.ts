@@ -1,4 +1,5 @@
 import type { Db } from '../routes/shared.js';
+import { WINDOW_DAYS } from './stories.js';
 import type { Conditional, Item } from './types.js';
 import { urlKey } from './url.js';
 
@@ -6,8 +7,16 @@ import { urlKey } from './url.js';
  * Stores the items once per source and normalized URL. An item this source already has only gets its score, comment
  * count and last-seen time refreshed, so running a fetch twice adds nothing; the same link from another source is a row
  * of its own (#113). Returns how many rows were new.
+ *
+ * With `recurring` a known item whose publish time has left the scored window also gets the new title and time, so its
+ * story is ranked again. Inside the window it keeps them: an item reported every day would otherwise never age.
  */
-export async function saveItems(db: Db, sourceId: string, items: Item[]): Promise<number> {
+export async function saveItems(
+  db: Db,
+  sourceId: string,
+  items: Item[],
+  options: { recurring?: boolean } = {},
+): Promise<number> {
   const rows = [];
   const seen = new Set<string>();
   for (const item of items) {
@@ -26,6 +35,8 @@ export async function saveItems(db: Db, sourceId: string, items: Item[]): Promis
     });
   }
   if (rows.length === 0) return 0;
+  const renew =
+    '($3::boolean AND COALESCE(articles.published_at, articles.first_seen_at) < now() - make_interval(days => $4::int))';
   const result = await db.query<{ inserted: boolean }>(
     `INSERT INTO articles (source_id, url, url_key, title, author, published_at, score, comments, tags)
      SELECT $1, x.url, x.url_key, x.title, x.author, x.published_at, x.score, x.comments, x.tags
@@ -35,9 +46,11 @@ export async function saveItems(db: Db, sourceId: string, items: Item[]): Promis
      ON CONFLICT (source_id, url_key) DO UPDATE
         SET score = COALESCE(EXCLUDED.score, articles.score),
             comments = COALESCE(EXCLUDED.comments, articles.comments),
+            title = CASE WHEN ${renew} THEN EXCLUDED.title ELSE articles.title END,
+            published_at = CASE WHEN ${renew} THEN EXCLUDED.published_at ELSE articles.published_at END,
             last_seen_at = now()
      RETURNING (xmax = 0) AS inserted`,
-    [sourceId, JSON.stringify(rows)],
+    [sourceId, JSON.stringify(rows), options.recurring ?? false, WINDOW_DAYS],
   );
   return result.rows.filter((row) => row.inserted).length;
 }
