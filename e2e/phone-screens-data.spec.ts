@@ -105,3 +105,34 @@ for (const { path, list, beside } of [
     expect(box?.width).toBeGreaterThanOrEqual(MIN_TITLE_WIDTH);
   });
 }
+
+test('the Security screen shows my repos above a short list of advisories', async ({ page }) => {
+  await page.route('**/api/security/advisories*', async (route) => {
+    const advisories = Array.from({ length: 200 }, (_, i) => ({
+      id: i + 1,
+      source: 'GitHub Advisory Database',
+      advisoryId: `GHSA-${i + 1}`,
+      cveId: null,
+      title: `${longTitle} ${i + 1}`,
+      severity: 'high',
+      cvss: 8.1,
+      url: 'https://a.example/advisory',
+      publishedAt: '2026-12-01T00:00:00Z',
+      packages: [],
+      exploited: false,
+      affects: [],
+    }));
+    await route.fulfill({ json: { advisories } });
+  });
+  await page.goto('/security');
+  const rows = page.getByRole('list', { name: 'Advisories' }).getByRole('listitem');
+  await expect(rows).toHaveCount(20);
+  await page.waitForLoadState('networkidle');
+  const top = async (name: string) =>
+    (await page.getByRole('heading', { level: 2, name, exact: true }).boundingBox())?.y ?? 0;
+  expect(await top('My repos')).toBeLessThan(await top('Advisories'));
+  const more = page.getByRole('button', { name: 'Show more' });
+  await more.click();
+  await expect(rows).toHaveCount(40);
+  await expect(more).toBeFocused();
+});
