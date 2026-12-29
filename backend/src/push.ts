@@ -29,13 +29,28 @@ type Log = (line: string) => void;
 /** The push failure lines go to the same structured log as the jobs. */
 export const pushLog: Log = (message) => logJob({ level: 'error', event: 'push_failed', message });
 
-/** `undefined` while the VAPID keys are not set (a user step): then nothing is pushed or marked. */
+/**
+ * `undefined` while the VAPID keys are not set (a user step): then nothing is pushed or marked. A malformed value turns
+ * push off too, with one error line: it must not keep the whole API from starting. The error itself is not logged,
+ * because web-push repeats the value in its message.
+ */
 export function createPush(
   env: Record<string, string | undefined> = process.env,
+  log: typeof logJob = logJob,
 ): { vapid: VapidConfig; send: SendPush } | undefined {
   const vapid = vapidFromEnv(env);
   if (!vapid) return undefined;
-  return { vapid, send: createSender(vapid, webpush) };
+  try {
+    return { vapid, send: createSender(vapid, webpush) };
+  } catch {
+    log({
+      level: 'error',
+      event: 'push_config_invalid',
+      message:
+        'Push is off: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY or VAPID_SUBJECT (mailto: or https:) is malformed',
+    });
+    return undefined;
+  }
 }
 
 const titleList = (titles: string[]) =>
