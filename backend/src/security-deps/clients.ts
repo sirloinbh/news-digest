@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../collect/text.js';
 import { normalizeCveId, normalizeSeverity } from '../security-feeds/severity.js';
 import type { Severity } from '../security-feeds/types.js';
 import { HttpError } from '../standard/http.js';
@@ -158,7 +159,7 @@ export function createOsvClient(options: { fetchImpl?: typeof fetch } = {}): Osv
       const aliases = vuln.aliases ?? [];
       return {
         id: vuln.id,
-        summary: (vuln.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, 300),
+        summary: clipText(vuln.summary ?? '', 300),
         severity: normalizeSeverity(vuln.database_specific?.severity),
         cveId: aliases.map((alias) => normalizeCveId(alias)).find((cve) => cve !== null) ?? null,
         aliases: aliases.slice(0, 20),

@@ -1,5 +1,6 @@
 import { XMLParser } from 'fast-xml-parser';
 
+import { clipText } from '../collect/text.js';
 import { cleanUrl } from '../collect/url.js';
 import type { Posting, PostingAdapter } from './types.js';
 
@@ -13,7 +14,7 @@ const parser = new XMLParser({ isArray: (name) => name === 'wanted', parseTagVal
 
 type Node = Record<string, unknown>;
 const str = (value: unknown, max: number) =>
-  typeof value === 'string' ? value.trim().slice(0, max) : '';
+  typeof value === 'string' ? clipText(value, max) : '';
 
 function toPosting(node: Node): Posting | null {
   const url = cleanUrl(str(node.wantedInfoUrl, 500));

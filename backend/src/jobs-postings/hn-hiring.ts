@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText, stripTags } from '../collect/text.js';
 import type { Posting, PostingAdapter } from './types.js';
 
 // The monthly "Ask HN: Who is hiring?" thread (docs/sources.md: Use with conditions). It is read through the official
@@ -33,23 +34,9 @@ const ENTITIES: Record<string, string> = {
   '#x2F': '/',
 };
 
-/** Drops every `<...>` span by position. The result is plain text that is only ever rendered escaped, never as HTML. */
-function withoutTags(html: string): string {
-  let out = '';
-  let from = 0;
-  for (;;) {
-    const open = html.indexOf('<', from);
-    if (open < 0) return out + html.slice(from);
-    out += html.slice(from, open);
-    const close = html.indexOf('>', open);
-    if (close < 0) return out;
-    from = close + 1;
-  }
-}
-
 /** HN comment HTML to plain text lines: `<p>` and `<br>` become line breaks, other tags and entities are removed. */
 export function commentLines(html: string): string[] {
-  return withoutTags(html.replace(/<(p|br)\s*\/?>/gi, '\n'))
+  return stripTags(html.replace(/<(p|br)\s*\/?>/gi, '\n'))
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
       if (name in ENTITIES) return ENTITIES[name];
       const code = name.startsWith('#x')
@@ -113,8 +100,8 @@ export function toPosting(comment: z.infer<typeof item>): Posting | null {
   return {
     externalId: String(comment.id),
     url: `https://news.ycombinator.com/item?id=${comment.id}`,
-    title: first.slice(0, FIRST_LINE_MAX),
-    company: (segments[0] ?? 'Unknown').slice(0, 120),
+    title: clipText(first, FIRST_LINE_MAX),
+    company: clipText(segments[0] ?? 'Unknown', 120),
     location: [remote ? 'Remote' : null, korea ? 'Korea' : null].filter(Boolean).join(', '),
     experience: null,
     experienceMin: null,

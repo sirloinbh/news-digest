@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../collect/text.js';
 import { cleanUrl } from '../collect/url.js';
 import { normalizeCveId, normalizeSeverity } from './severity.js';
 import type { Advisory, AdvisoryAdapter } from './types.js';
@@ -50,7 +51,7 @@ export const githubAdvisories: AdvisoryAdapter = {
       advisories.push({
         advisoryId: item.ghsa_id,
         cveId: normalizeCveId(item.cve_id),
-        title: item.summary.replace(/\s+/g, ' ').trim().slice(0, 300),
+        title: clipText(item.summary, 300),
         severity: normalizeSeverity(item.severity, score),
         cvss: score,
         url,

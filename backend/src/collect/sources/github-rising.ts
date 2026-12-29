@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { Db } from '../../routes/shared.js';
+import { clipText } from '../text.js';
 import type { Adapter, Item } from '../types.js';
 
 // Rising repositories in my stack from the GitHub search API (docs/sources.md: Use with conditions: modest use, a token
@@ -113,7 +114,7 @@ export function githubRising(options: {
               ? r.stargazers_count
               : 0;
         if (gain < MIN_GAIN) continue;
-        const about = (r.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 140);
+        const about = clipText(r.description ?? '', 140);
         rising.push({
           gain,
           item: {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { parseFeed } from '../rss.js';
+import { clipText, stripTags } from '../text.js';
 import type { Adapter, Item } from '../types.js';
 import { DART_SOURCE_ID } from './dart.js';
 
@@ -87,16 +88,13 @@ const ENTITIES: Record<string, string> = {
 
 /** Naver wraps the query words in <b> and escapes the rest: remove the tags first, then decode once. */
 export function plainTitle(text: string): string {
-  let plain = text;
-  // Repeated until nothing changes, so "<<b>script>" cannot leave a tag behind after one pass.
-  for (let previous = ''; previous !== plain;) {
-    previous = plain;
-    plain = plain.replace(/<[^>]*>/g, '');
-  }
-  return plain
-    .replace(/&(?:quot|apos|#39|lt|gt|nbsp|amp);/g, (entity) => ENTITIES[entity] ?? entity)
-    .replace(/\s+/g, ' ')
-    .trim();
+  return clipText(
+    stripTags(text).replace(
+      /&(?:quot|apos|#39|lt|gt|nbsp|amp);/g,
+      (entity) => ENTITIES[entity] ?? entity,
+    ),
+    MAX_TITLE,
+  );
 }
 
 const answer = z.object({
@@ -148,7 +146,7 @@ export function naverNews(keys: { clientId: string; clientSecret: string }): Ada
         const response = await http.get(`${NAVER_ENDPOINT}?${query}`, undefined, headers);
         for (const raw of answer.parse(JSON.parse(response.body)).items) {
           const url = httpUrl(raw.originallink) ?? httpUrl(raw.link);
-          const title = plainTitle(raw.title).slice(0, MAX_TITLE);
+          const title = plainTitle(raw.title);
           if (!url || !title || items.has(url)) continue;
           const published = raw.pubDate ? new Date(raw.pubDate) : null;
           items.set(url, {
