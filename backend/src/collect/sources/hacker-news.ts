@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../text.js';
 import type { Adapter, Http, Item } from '../types.js';
 
 // Official Firebase API, no key, no documented rate limit (docs/sources.md: poll modestly). Title and link only.
@@ -27,10 +28,12 @@ async function readStory(http: Http, id: number): Promise<Item | null> {
   if (!parsed.success) return null;
   const s = parsed.data;
   if (s.type !== 'story' || s.dead || s.deleted || !s.title) return null;
+  const title = clipText(s.title, 300);
+  if (!title) return null;
   return {
     // A text post ("Ask HN") has no url: link to its discussion page.
     url: s.url ?? `https://news.ycombinator.com/item?id=${s.id}`,
-    title: s.title,
+    title,
     author: s.by ?? null,
     publishedAt: s.time ? new Date(s.time * 1000) : null,
     score: s.score ?? null,

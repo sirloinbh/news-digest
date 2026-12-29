@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../collect/text.js';
 import { normalizeCveId } from './severity.js';
 import type { AdvisoryAdapter } from './types.js';
 
@@ -46,7 +47,7 @@ export const cisaKevAdvisories: AdvisoryAdapter = {
           {
             advisoryId: cveId,
             cveId,
-            title: `${cveId}: ${what}`.trim().slice(0, 300),
+            title: clipText(`${cveId}: ${what}`, 300),
             severity: 'unknown' as const,
             cvss: null,
             url: `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(cveId)}`,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../collect/text.js';
 import { normalizeSeverity } from '../security-feeds/severity.js';
 import type { Severity } from '../security-feeds/types.js';
 import { HttpError } from '../standard/http.js';
@@ -91,8 +92,6 @@ const issues = z
   )
   .max(PAGE);
 
-const clip = (value: string, length: number) => value.replace(/\s+/g, ' ').trim().slice(0, length);
-
 /** The wording of GitHub's 403 for a list whose feature is off, as opposed to a missing token permission. */
 const FEATURE_OFF = /\b(is|are) disabled\b|not enabled|must be enabled|not available for archived/i;
 
@@ -166,7 +165,7 @@ export function createAlertReader(options: {
         for (const a of dependabot.parse(dep))
           make('dependabot', a, {
             severity: normalizeSeverity(a.security_advisory.severity),
-            title: clip(
+            title: clipText(
               `${a.dependency.package?.name ?? 'package'}: ${a.security_advisory.summary}`,
               300,
             ),
@@ -180,7 +179,7 @@ export function createAlertReader(options: {
             severity: normalizeSeverity(
               a.rule.security_severity_level ?? a.rule.severity ?? undefined,
             ),
-            title: clip(a.rule.description ?? 'Code scanning alert', 300),
+            title: clipText(a.rule.description ?? 'Code scanning alert', 300),
             location: a.most_recent_instance?.location?.path ?? null,
           });
       }
@@ -193,7 +192,7 @@ export function createAlertReader(options: {
         for (const a of secretScanning.parse(secret))
           make('secret-scanning', a, {
             severity: 'critical',
-            title: clip(a.secret_type_display_name ?? 'Secret', 300),
+            title: clipText(a.secret_type_display_name ?? 'Secret', 300),
             location: null,
           });
       }
@@ -203,7 +202,7 @@ export function createAlertReader(options: {
       );
       if (issueList !== null) {
         for (const a of issues.parse(issueList).filter((i) => !i.pull_request))
-          make('issue', a, { severity: 'unknown', title: clip(a.title, 300), location: null });
+          make('issue', a, { severity: 'unknown', title: clipText(a.title, 300), location: null });
       }
       return { alerts, read, unreadable };
     },

@@ -327,3 +327,17 @@ test('saving the same items again adds nothing, and a duplicate link inside one 
     { title: 'Two', score: null, comments: null },
   ]);
 });
+
+test('a run whose title has an emoji on the cut boundary is stored', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await pool.query("INSERT INTO sources (id, name) VALUES ('s', 'S')");
+  const title = `${'a'.repeat(299)}😀 and more`;
+  const items = parseFeed(
+    `<rss><channel><item><title>${title}</title><link>https://a.example/x</link></item>
+      <item><title>Next</title><link>https://a.example/y</link></item></channel></rss>`,
+  );
+  assert.equal(await saveItems(pool, 's', items), 2);
+  const rows = await pool.query('SELECT title FROM articles ORDER BY url');
+  assert.deepEqual(rows.rows, [{ title: 'a'.repeat(299) }, { title: 'Next' }]);
+});

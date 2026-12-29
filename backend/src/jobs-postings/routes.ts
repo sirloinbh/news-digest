@@ -1,6 +1,7 @@
 import type express from 'express';
 import { z } from 'zod/v4';
 
+import { clipText } from '../collect/text.js';
 import type { Db } from '../routes/shared.js';
 import { HttpError, parseId } from '../standard/http.js';
 import type { ApplicationSaver } from './save.js';
@@ -35,8 +36,8 @@ export function registerJobPostingRoutes(app: express.Express, pool: Db, saver?:
     const { user } = req as express.Request & { user?: { id: string } };
     const saved = await saver.save(
       {
-        companyName: posting.company.slice(0, 100),
-        position: posting.title.slice(0, 100),
+        companyName: clipText(posting.company, 100),
+        position: clipText(posting.title, 100),
         postingUrl: posting.url,
         deadline: posting.deadline,
       },

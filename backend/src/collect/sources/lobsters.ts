@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { clipText } from '../text.js';
 import type { Adapter, Item } from '../types.js';
 
 // Lobsters' hottest page as JSON. It has no documented API terms, so this is best effort (docs/sources.md: Use with
@@ -29,18 +30,19 @@ export const lobsters: Adapter = {
     const items: Item[] = [];
     for (const p of posts.parse(JSON.parse(response.body)).slice(0, MAX_ITEMS)) {
       const url = p.url || p.comments_url;
-      if (!url || !p.title.trim()) continue;
+      const title = clipText(p.title, 300);
+      if (!url || !title) continue;
       const author =
         typeof p.submitter_user === 'string' ? p.submitter_user : p.submitter_user?.username;
       const published = p.created_at ? new Date(p.created_at) : null;
       items.push({
         url,
-        title: p.title.trim().slice(0, 300),
-        author: author ?? null,
+        title,
+        author: author ? clipText(author, 80) : null,
         publishedAt: published && !Number.isNaN(published.getTime()) ? published : null,
         score: p.score ?? null,
         comments: p.comment_count ?? null,
-        tags: ['lobsters', ...(p.tags ?? [])].slice(0, 8),
+        tags: ['lobsters', ...(p.tags ?? []).map((tag) => clipText(tag, 40))].slice(0, 8),
       });
     }
     return { notModified: false, items, etag: response.etag, lastModified: response.lastModified };
