@@ -10,6 +10,7 @@ import { List, ListItem } from '../../components/list/list';
 import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
 import { LoadMore } from '../../components/long-list/load-more';
 import { QueryResult } from '../../components/query-result/query-result';
+import { SourceText } from '../../components/source-text/source-text';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { EmptyState } from '../../components/ui/empty-state';
@@ -90,11 +91,11 @@ function Story({ item }: { item: FeedItem }) {
               if (!item.read) state.mutate({ read: true });
             })}
           >
-            {item.title}
+            <SourceText text={item.title} />
           </ExternalLink>
         </div>
         {item.summary && (
-          <p className="text-body-sm wrap-anywhere whitespace-pre-line text-foreground">
+          <p lang="ko" className="text-body-sm wrap-anywhere whitespace-pre-line text-foreground">
             {item.summary}
           </p>
         )}

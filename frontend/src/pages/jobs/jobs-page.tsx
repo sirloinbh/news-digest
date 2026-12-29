@@ -5,6 +5,7 @@ import { ExternalLink } from '../../components/external-link/external-link';
 import { List } from '../../components/list/list';
 import { QueryResult } from '../../components/query-result/query-result';
 import { RecordRow } from '../../components/record-row/record-row';
+import { SourceText } from '../../components/source-text/source-text';
 import { toastSaved } from '../../components/toasts/toasts';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -221,7 +222,9 @@ function Postings({ state, sort }: { state: 'open' | 'closed'; sort: 'new' | 'ma
                     </>
                   }
                 >
-                  <ExternalLink href={posting.url}>{posting.title}</ExternalLink>
+                  <ExternalLink href={posting.url}>
+                    <SourceText text={posting.title} />
+                  </ExternalLink>
                   <p className="text-caption text-muted-foreground">
                     {[posting.company, posting.location, posting.experience]
                       .filter(Boolean)

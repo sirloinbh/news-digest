@@ -59,7 +59,7 @@ test('shows the top stories of each topic with the summary and sources', async (
     },
   });
   expect(await screen.findByText('Rust 2.0 released')).toBeInTheDocument();
-  expect(screen.getByText('러스트 새 버전')).toBeInTheDocument();
+  expect(screen.getByText('러스트 새 버전')).toHaveAttribute('lang', 'ko');
   expect(screen.getByText('2026-12-04')).toBeInTheDocument();
   expect(screen.getAllByText('Nothing in this topic yet.')).toHaveLength(2);
 });

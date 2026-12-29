@@ -90,7 +90,7 @@ test('shows stories with the summary, source, unread mark and tags, and a story 
     item({}),
     item({ id: 2, title: 'Plain title', summary: null, tags: [], read: true }),
   ]);
-  expect(await screen.findByText('러스트 새 버전이 나왔습니다')).toBeInTheDocument();
+  expect(await screen.findByText('러스트 새 버전이 나왔습니다')).toHaveAttribute('lang', 'ko');
   expect(screen.getByText('rust')).toBeInTheDocument();
   expect(screen.getByText('Plain title')).toBeInTheDocument();
   // Only the unread story has the mark.
