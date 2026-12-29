@@ -78,7 +78,7 @@ export function PushControl() {
   const Icon = subscribed ? BellOffIcon : BellIcon;
   return (
     <section aria-labelledby="push-title" className="flex flex-col gap-2">
-      <h2 id="push-title">Notifications</h2>
+      <h2 id="push-title">Push notifications</h2>
       <p className="text-caption text-muted-foreground">
         {subscribed ? 'On' : 'Off'} for this device. They tell you about the morning briefing, jobs
         that match you well and critical security findings.

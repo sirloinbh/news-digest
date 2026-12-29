@@ -69,7 +69,7 @@ test('it shows nothing while the server has no VAPID keys', async () => {
 test('it is a named block that says whether this device is on', async () => {
   setup({ enabled: true, subscribed: true });
   render(<PushControl />);
-  const block = await screen.findByRole('region', { name: 'Notifications' });
+  const block = await screen.findByRole('region', { name: 'Push notifications' });
   expect(block).toHaveTextContent('On for this device.');
 });
 
