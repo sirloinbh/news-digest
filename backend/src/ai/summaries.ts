@@ -40,8 +40,9 @@ type Candidate = { id: number; url: string; sources: string };
 
 /**
  * Summarizes the top stories that have no summary yet, within the daily token budget (estimated tokens, counted per
- * Seoul day in `summary_usage`). Returns how many were made and why it stopped. A story that fails stays without a
- * summary and shows its original title and link; the next run tries it again.
+ * Seoul day in `summary_usage`). Returns how many were made and why it stopped. A story whose answer is unusable stays
+ * without a summary and shows its original title and link; the next run tries it again. When shared-ai itself fails the
+ * run stops and throws, so the job retries with backoff and no story is charged for the outage.
  */
 export async function summarizeTop(
   db: Db,
@@ -122,8 +123,9 @@ export async function summarizeTop(
         options.log({ level: 'error', event: 'summaries_limit_reached' });
         return { made, stopped: 'limit' };
       }
+      if (!(error instanceof SummaryFailed)) throw error;
       // One story failing must not stop the rest: remember it (its tokens count against the budget) and go on.
-      const tokens = error instanceof SummaryFailed ? error.tokens : 0;
+      const { tokens } = error;
       spent += tokens;
       if (tokens > 0) await recordUsage(db, tokens);
       await unlessStoryGone(
@@ -138,7 +140,7 @@ export async function summarizeTop(
         level: 'error',
         event: 'summary_failed',
         story: story.id,
-        message: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+        message: error.message.slice(0, 200),
       });
     }
   }
