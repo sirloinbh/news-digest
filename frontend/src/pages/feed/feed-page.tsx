@@ -1,5 +1,6 @@
+import { type InfiniteData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkIcon } from 'lucide-react';
-import { type FormEvent, useDeferredValue, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { BusyButton } from '../../components/busy-button/busy-button';
@@ -7,6 +8,7 @@ import { Disclosure } from '../../components/disclosure/disclosure';
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
 import { LoadFailed, LoadingRegion } from '../../components/load-state/load-state';
+import { LoadMore } from '../../components/long-list/load-more';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { EmptyState } from '../../components/ui/empty-state';
@@ -15,6 +17,7 @@ import { Label } from '../../components/ui/label';
 import { Notice } from '../../components/ui/notice';
 import { SegmentedControl } from '../../components/ui/segmented-control';
 import { healthText, useHealth } from '../../health';
+import { type RequestError, requestJson } from '../../lib/api';
 import { apiKey, useApiMutation, useApiQuery } from '../../lib/query';
 import { useNotice } from '../../lib/use-notice';
 import { cn } from '../../lib/utils';
@@ -37,11 +40,15 @@ export type FeedItem = {
   /** Names a security I hold in mock-trading. */
   held: boolean;
 };
+type FeedAnswer = { items: FeedItem[] };
 type FeedSettings = { stack: string[]; muted: string[] };
 
 const FEED_PATH = '/api/feed';
 const SETTINGS_PATH = '/api/feed-settings';
 const PAGE_SIZE = 30;
+/** The largest offset the API accepts (backend/src/feed/routes.ts). */
+const MAX_OFFSET = 10_000;
+const SEARCH_DELAY_MS = 300;
 
 // Jobs are postings with their own screen, so that tab only leads there.
 const TABS = [
@@ -125,32 +132,49 @@ function Story({ item, onChanged }: { item: FeedItem; onChanged: () => void }) {
   );
 }
 
-function Stories({
-  topic,
-  view,
-  query,
-  limit,
-  onMore,
-}: {
-  topic: Topic;
-  view: View;
-  query: string;
-  limit: number;
-  onMore: () => void;
-}) {
-  const params = new URLSearchParams({ topic, limit: String(limit) });
-  if (query) params.set('q', query);
-  if (view === 'unread') params.set('unread', 'true');
-  if (view === 'bookmarked') params.set('bookmarked', 'true');
-  const path = `${FEED_PATH}?${params.toString()}`;
-  const feed = useApiQuery<{ items: FeedItem[] }>(
-    apiKey(FEED_PATH, topic, view, query, limit),
-    path,
-  );
-  if (feed.isPending) return <LoadingRegion label="Loading stories" />;
-  if (feed.isError)
+/** The loaded pages of the feed. A story that moved to a later page between two requests is listed once. */
+function useFeed(topic: Topic, view: View, query: string) {
+  const feed = useInfiniteQuery<
+    FeedAnswer,
+    RequestError,
+    InfiniteData<FeedAnswer, number>,
+    ReturnType<typeof apiKey>,
+    number
+  >({
+    queryKey: apiKey(FEED_PATH, topic, view, query),
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ topic, limit: String(PAGE_SIZE) });
+      if (pageParam > 0) params.set('offset', String(pageParam));
+      if (query) params.set('q', query);
+      if (view === 'unread') params.set('unread', 'true');
+      if (view === 'bookmarked') params.set('bookmarked', 'true');
+      return requestJson<FeedAnswer>(`${FEED_PATH}?${params.toString()}`, { signal });
+    },
+    initialPageParam: 0,
+    getNextPageParam: (last, _pages, offset) =>
+      last.items.length < PAGE_SIZE || offset + PAGE_SIZE > MAX_OFFSET
+        ? undefined
+        : offset + PAGE_SIZE,
+    // A new search keeps the old rows until its answer is there. Another tab or view does not: its rows differ in kind.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === topic && previousQuery.queryKey[2] === view
+        ? previous
+        : undefined,
+  });
+  const byId = new Map<number, FeedItem>();
+  for (const page of feed.data?.pages ?? [])
+    for (const item of page.items) if (!byId.has(item.id)) byId.set(item.id, item);
+  return { feed, items: [...byId.values()] };
+}
+
+function Stories({ topic, view, query }: { topic: Topic; view: View; query: string }) {
+  const client = useQueryClient();
+  const { feed, items } = useFeed(topic, view, query);
+  // A failed next page or refresh keeps `data`, so only a first load that failed replaces the list.
+  if (!feed.data && feed.isError)
     return <LoadFailed message={feed.error.message} onRetry={() => void feed.refetch()} />;
-  const { items } = feed.data;
+  if (!feed.data || (items.length === 0 && feed.isPlaceholderData))
+    return <LoadingRegion label="Loading stories" />;
   if (items.length === 0)
     return (
       <EmptyState
@@ -162,17 +186,31 @@ function Stories({
         }
       />
     );
+  // Refreshes every loaded page of this list, and the other tabs and views when they are opened again.
+  const refresh = () => void client.invalidateQueries({ queryKey: apiKey(FEED_PATH) });
   return (
     <div className="flex flex-col gap-3">
-      <List aria-label="Stories">
+      {feed.isRefetchError && (
+        <LoadFailed
+          message={feed.error.message}
+          onRetry={() => void feed.refetch()}
+          pending={feed.isRefetching}
+        />
+      )}
+      <List aria-label="Stories" aria-busy={feed.isPlaceholderData || undefined}>
         {items.map((item) => (
-          <Story key={item.id} item={item} onChanged={() => void feed.refetch()} />
+          <Story key={item.id} item={item} onChanged={refresh} />
         ))}
       </List>
-      {items.length >= limit && (
-        <Button variant="outline" onClick={onMore}>
-          Show more
-        </Button>
+      {(feed.hasNextPage || feed.data.pages.length > 1) && (
+        <LoadMore
+          label="Show more"
+          hasMore={feed.hasNextPage}
+          loading={feed.isFetchingNextPage || feed.isPlaceholderData}
+          error={feed.isFetchNextPageError ? feed.error.message : undefined}
+          loadedCount={items.length}
+          onLoadMore={() => void feed.fetchNextPage()}
+        />
       )}
     </div>
   );
@@ -245,9 +283,12 @@ export function FeedPage() {
   const [topic, setTopic] = useState<Topic>('dev');
   const [view, setView] = useState<View>('all');
   const [search, setSearch] = useState('');
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  const query = useDeferredValue(search.trim());
-  const reset = () => setLimit(PAGE_SIZE);
+  // What the list asks for: the search text once typing pauses, so a word is one request and not one per letter.
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
   const health = useHealth();
   return (
     <section aria-labelledby="feed-title" className="flex flex-col gap-4">
@@ -261,7 +302,6 @@ export function FeedPage() {
             return;
           }
           setTopic(next);
-          reset();
         }}
         options={TABS}
       />
@@ -273,28 +313,11 @@ export function FeedPage() {
           type="search"
           value={search}
           maxLength={80}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            reset();
-          }}
+          onChange={(event) => setSearch(event.target.value)}
         />
       </div>
-      <SegmentedControl<View>
-        label="Show"
-        value={view}
-        onValueChange={(next) => {
-          setView(next);
-          reset();
-        }}
-        options={VIEWS}
-      />
-      <Stories
-        topic={topic}
-        view={view}
-        query={query}
-        limit={limit}
-        onMore={() => setLimit((current) => current + PAGE_SIZE)}
-      />
+      <SegmentedControl<View> label="Show" value={view} onValueChange={setView} options={VIEWS} />
+      <Stories topic={topic} view={view} query={query} />
       <Customize />
       <p className="text-caption text-muted-foreground">
         Stories are ranked by how many sources carry them and how fresh they are; ones about my
