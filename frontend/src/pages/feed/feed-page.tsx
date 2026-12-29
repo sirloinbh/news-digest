@@ -23,6 +23,7 @@ import { type RequestError, requestJson } from '../../lib/api';
 import { apiKey, useApiMutation, useApiQuery } from '../../lib/query';
 import { useNotice } from '../../lib/use-notice';
 import { cn } from '../../lib/utils';
+import { PushControl } from '../push/push-control';
 import { IndicatorsPanel } from './indicators-panel';
 import { FEED_PATH, onOpen, useStoryState } from './story-state';
 
@@ -321,6 +322,7 @@ export function FeedPage() {
       <SegmentedControl<View> label="Show" value={view} onValueChange={setView} options={VIEWS} />
       <Stories topic={topic} view={view} query={query} />
       <Customize />
+      <PushControl />
       <p className="text-caption text-muted-foreground">
         Stories are ranked by how many sources carry them and how fresh they are; ones about my
         stack rank higher. Summaries are short and made from the title only. Each story links to its
