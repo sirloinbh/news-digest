@@ -17,6 +17,7 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Notice } from '../../components/ui/notice';
 import { SegmentedControl } from '../../components/ui/segmented-control';
+import { dayOf } from '../../day';
 import { healthText, useHealth } from '../../health';
 import { type RequestError, requestJson } from '../../lib/api';
 import { apiKey, useApiMutation, useApiQuery } from '../../lib/query';
@@ -68,8 +69,6 @@ const VIEWS = [
 ] as const;
 type View = (typeof VIEWS)[number]['value'];
 
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : 'No date');
-
 function Story({ item }: { item: FeedItem }) {
   const state = useStoryState(item.id);
   return (
@@ -99,7 +98,7 @@ function Story({ item }: { item: FeedItem }) {
           </p>
         )}
         <p className="text-caption text-muted-foreground">
-          {[item.sources.join(', '), day(item.publishedAt)].filter(Boolean).join(' · ')}
+          {[item.sources.join(', '), dayOf(item.publishedAt)].filter(Boolean).join(' · ')}
         </p>
         {(item.stack || item.held || item.tags.length > 0) && (
           <div className="flex flex-wrap gap-1">
