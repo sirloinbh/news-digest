@@ -26,7 +26,7 @@ export const operations: Record<string, Operation> = {
   'GET /api/me': { summary: 'Show the signed-in user', status: [200, 401, 503] },
   'GET /api/briefing': {
     summary:
-      'Get the morning briefing of a day (the latest by default): the top stories of each topic',
+      'Get the morning briefing of a day (the latest by default): the written brief and the top stories of each topic',
     query: briefingQuery,
     status: [200, 400],
   },

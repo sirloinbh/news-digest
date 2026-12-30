@@ -54,7 +54,7 @@ services:
       NEWS_AI_DAILY_TOKENS: ${NEWS_AI_DAILY_TOKENS:-60000}
       # Morning briefing time (cron, Asia/Seoul, #7). Empty: 07:30.
       BRIEFING_CRON: ${BRIEFING_CRON:-}
-      # shared-ai's service API and this app's token: summaries (#5), job match scores (#18), saving a posting (#19).
+      # shared-ai's service API and this app's token: summaries (#5), the morning brief (#199), job match scores (#18), saving a posting (#19).
       # No token: those are off.
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://shared-ai-api:3111}
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}

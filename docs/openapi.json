@@ -146,7 +146,7 @@
     },
     "/api/briefing": {
       "get": {
-        "summary": "Get the morning briefing of a day (the latest by default): the top stories of each topic",
+        "summary": "Get the morning briefing of a day (the latest by default): the written brief and the top stories of each topic",
         "parameters": [
           {
             "name": "day",

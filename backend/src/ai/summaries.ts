@@ -2,12 +2,14 @@ import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
 import { urlKey } from '../collect/url.js';
 import type { Db } from '../routes/shared.js';
 import type { JobLog, JobQueue } from '../standard/jobs.js';
-import { LimitReached, type SharedAi, SummaryFailed } from './shared-ai.js';
+import { JobOff, LimitReached, type SharedAi, SummaryFailed } from './shared-ai.js';
 
 /** Only the hottest stories get a summary (AGENTS.project.md "Budgets"). */
 const TOP_COUNT = 20;
 /** A run summarizes at most this many stories, so one run stays short and a failing service is not hammered. */
 const PER_RUN = 8;
+/** Calls a Seoul day at most: the cost estimate of #199 is for 20 summaries a day. */
+const PER_DAY = 20;
 /** A story whose calls failed this many times in one Seoul day is left alone until tomorrow. */
 const MAX_FAILURES_PER_DAY = 2;
 /** Worst case for one call, checked against the budget before it is made. */
@@ -27,11 +29,11 @@ async function unlessStoryGone<T>(insert: Promise<T>): Promise<T | null> {
   }
 }
 
-/** Adds the tokens of one call to today's total. The total does not depend on the story still being there. */
+/** Adds one call and its tokens to today's total. The total does not depend on the story still being there. */
 async function recordUsage(db: Db, tokens: number): Promise<void> {
   await db.query(
-    `INSERT INTO summary_usage (day, tokens) VALUES ((now() AT TIME ZONE 'Asia/Seoul')::date, $1)
-     ON CONFLICT (day) DO UPDATE SET tokens = summary_usage.tokens + EXCLUDED.tokens`,
+    `INSERT INTO summary_usage (day, tokens, calls) VALUES ((now() AT TIME ZONE 'Asia/Seoul')::date, $1, 1)
+     ON CONFLICT (day) DO UPDATE SET tokens = summary_usage.tokens + EXCLUDED.tokens, calls = summary_usage.calls + 1`,
     [tokens],
   );
 }
@@ -39,20 +41,21 @@ async function recordUsage(db: Db, tokens: number): Promise<void> {
 type Candidate = { id: number; url: string; sources: string };
 
 /**
- * Summarizes the top stories that have no summary yet, within the daily token budget (estimated tokens, counted per
- * Seoul day in `summary_usage`). Returns how many were made and why it stopped. A story whose answer is unusable stays
- * without a summary and shows its original title and link; the next run tries it again. When shared-ai itself fails the
- * run stops and throws, so the job retries with backoff and no story is charged for the outage.
+ * Summarizes the top stories that have no summary yet, within the daily token budget (estimated tokens) and `PER_DAY`,
+ * both counted per Seoul day in `summary_usage`. Returns how many were made and why it stopped. A story whose answer is
+ * unusable stays without a summary and shows its original title and link; the next run tries it again. When shared-ai
+ * itself fails the run stops and throws, so the job retries with backoff and no story is charged for the outage.
  */
 export async function summarizeTop(
   db: Db,
   ai: SharedAi,
   options: { dailyTokens: number; log: JobLog },
-): Promise<{ made: number; stopped: 'done' | 'budget' | 'limit' }> {
-  const used = await db.query<{ tokens: number }>(
-    `SELECT tokens FROM summary_usage WHERE day = (now() AT TIME ZONE 'Asia/Seoul')::date`,
+): Promise<{ made: number; stopped: 'done' | 'budget' | 'limit' | 'off' }> {
+  const used = await db.query<{ tokens: number; calls: number }>(
+    `SELECT tokens, calls FROM summary_usage WHERE day = (now() AT TIME ZONE 'Asia/Seoul')::date`,
   );
   let spent = Number(used.rows[0]?.tokens ?? 0);
+  let calls = used.rows[0]?.calls ?? 0;
   const top = await db.query<Candidate>(
     `SELECT s.id, s.url,
             (SELECT string_agg(DISTINCT src.name, ', ') FROM articles a JOIN sources src ON src.id = a.source_id
@@ -69,8 +72,8 @@ export async function summarizeTop(
   );
   let made = 0;
   for (const story of top.rows) {
-    if (spent + CALL_RESERVE > options.dailyTokens) {
-      options.log({ event: 'summaries_budget_spent', spent, made });
+    if (calls >= PER_DAY || spent + CALL_RESERVE > options.dailyTokens) {
+      options.log({ event: 'summaries_budget_spent', spent, calls, made });
       return { made, stopped: 'budget' };
     }
     const key = urlKey(story.url);
@@ -90,6 +93,7 @@ export async function summarizeTop(
         sources: (story.sources ?? '').split(', ').filter(Boolean),
       });
       spent += result.tokens;
+      calls++;
       await recordUsage(db, result.tokens);
       // ON CONFLICT: the same link under another story id was summarized already, so nothing is stored twice.
       const save = (storyId: number) =>
@@ -123,11 +127,15 @@ export async function summarizeTop(
         options.log({ level: 'error', event: 'summaries_limit_reached' });
         return { made, stopped: 'limit' };
       }
+      if (error instanceof JobOff) return { made, stopped: 'off' };
       if (!(error instanceof SummaryFailed)) throw error;
       // One story failing must not stop the rest: remember it (its tokens count against the budget) and go on.
       const { tokens } = error;
       spent += tokens;
-      if (tokens > 0) await recordUsage(db, tokens);
+      if (tokens > 0) {
+        calls++;
+        await recordUsage(db, tokens);
+      }
       await unlessStoryGone(
         db.query(
           `INSERT INTO summary_failures (story_id, attempts, tokens) VALUES ($1, 1, $2)
