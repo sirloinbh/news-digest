@@ -27,7 +27,22 @@ test('GET /api/health answers ok when the database responds', async () => {
     fakePool(async () => ({ rows: [] })),
     '/api/health',
   );
-  assert.deepEqual(res, { status: 200, body: { status: 'ok' } });
+  assert.deepEqual(res, { status: 200, body: { status: 'ok', commit: null } });
+});
+
+test('GET /api/health shows the deployed commit from APP_COMMIT', async () => {
+  const before = process.env['APP_COMMIT'];
+  process.env['APP_COMMIT'] = 'af6e36c0d1e2';
+  try {
+    const res = await get(
+      fakePool(async () => ({ rows: [] })),
+      '/api/health',
+    );
+    assert.deepEqual(res.body, { status: 'ok', commit: 'af6e36c0d1e2' });
+  } finally {
+    if (before === undefined) delete process.env['APP_COMMIT'];
+    else process.env['APP_COMMIT'] = before;
+  }
 });
 
 test('GET /api/health reports an English error when the database is down', async () => {
