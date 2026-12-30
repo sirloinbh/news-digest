@@ -2,6 +2,7 @@ import type express from 'express';
 import { z } from 'zod/v4';
 
 import type { Db } from '../routes/shared.js';
+import { readSecurityBrief } from '../security-alerts/brief.js';
 import { readCheck } from '../security-alerts/checks.js';
 import { listCritical } from '../security-alerts/critical.js';
 import { readDashboard } from '../security-alerts/store.js';
@@ -30,6 +31,10 @@ export function registerSecurityRoutes(app: express.Express, pool: Db) {
         alerts: await readCheck(pool, 'alerts'),
       },
     });
+  });
+  // The private brief (#200): only here, behind the sign-in.
+  app.get('/api/security/brief', async (_req, res) => {
+    res.json({ brief: await readSecurityBrief(pool) });
   });
   app.get('/api/security/alerts', async (_req, res) => {
     res.json(await readDashboard(pool));

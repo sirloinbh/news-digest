@@ -31,6 +31,7 @@ import {
 } from './push.js';
 import { ownerPush } from './push-owner.js';
 import { backgroundJobs, shutdownOnce } from './runtime.js';
+import { securityBriefQueue } from './security-alerts/brief.js';
 import { criticalQueue } from './security-alerts/critical.js';
 import { createAlertReader } from './security-alerts/github.js';
 import { alertQueue } from './security-alerts/queue.js';
@@ -78,7 +79,8 @@ const server = createApp(pool, {
 const http = createHttp();
 // Summaries go through shared-ai with this app's service token (AI_SERVICE_URL and AI_SERVICE_TOKEN, the same pair the
 // match run and the save route use). Without the token the summary job is off and the feed shows original titles (#5).
-// The daily budget is in estimated tokens. The written morning brief (#199) and the weekly deep read (#198) go the same way.
+// The daily budget is in estimated tokens. The morning brief (#199), the security brief (#200) and the weekly deep
+// read (#198) go the same way.
 const aiUrl = process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111';
 const aiToken = process.env.AI_SERVICE_TOKEN;
 const sharedAi = aiUrl && aiToken ? createSharedAi({ baseUrl: aiUrl, token: aiToken }) : undefined;
@@ -86,6 +88,7 @@ const aiQueues = sharedAi
   ? [
       briefQueue(pool, sharedAi, logJob),
       deepReadQueue(pool, sharedAi, http, logJob),
+      securityBriefQueue(pool, sharedAi, logJob),
       summaryQueue(pool, sharedAi, {
         dailyTokens: Number(process.env.NEWS_AI_DAILY_TOKENS) || 60000,
         log: logJob,

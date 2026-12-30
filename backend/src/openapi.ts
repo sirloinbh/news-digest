@@ -109,6 +109,11 @@ export const operations: Record<string, Operation> = {
       'Show the open Dependabot, code scanning, secret scanning and security issue alerts of my repos: totals, by repo, a 30-day trend, the lists the token could not read, and when the check last ran',
     status: [200],
   },
+  'GET /api/security/brief': {
+    summary:
+      'Show the latest private security brief: what to upgrade first; null without an open finding',
+    status: [200],
+  },
   'GET /api/security/dependencies': {
     summary:
       'List the open vulnerabilities in the installed npm packages of my repos, by repo, most severe first, and when the check last ran',
