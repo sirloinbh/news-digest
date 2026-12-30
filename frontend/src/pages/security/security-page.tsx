@@ -13,6 +13,7 @@ import { apiKey, useApiQuery } from '../../lib/query';
 import { AlertsPanel } from './alerts-panel';
 import { type CheckState, CheckStatus } from './check-status';
 import { CriticalList } from './critical-list';
+import { SecurityBrief } from './security-brief';
 
 type Severity = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
 export type Advisory = {
@@ -253,6 +254,8 @@ export function SecurityPage() {
         Security news and npm advisories, with one severity scale for every source. An advisory is
         marked Exploited when the CISA list of known exploited vulnerabilities has its CVE.
       </p>
+      <h2>Brief</h2>
+      <SecurityBrief />
       <h2>Needs a fix now</h2>
       <CriticalList />
       <h2>Alerts in my repos</h2>

@@ -18,7 +18,7 @@ Not deployed yet. It will run at `news-digest.<root domain>` behind the shared o
 
 - **Developer feed**: hot topics from Hacker News, Lobsters, dev.to, GeekNews, Korean company tech blogs and rising GitHub repositories, ranked and de-duplicated by normalized URL.
 - **Jobs**: new postings (Hacker News "Who is hiring", Saramin, Work24) scored against my own skills and years, and a one-click save into my application list.
-- **Security**: advisories (GitHub, CISA known-exploited list, security news), a daily check of the npm lockfiles of my own repositories against OSV, and critical alerts read from GitHub.
+- **Security**: advisories (GitHub, CISA known-exploited list, security news), a daily check of the npm lockfiles of my own repositories against OSV, critical alerts read from GitHub, and a private brief written by AI that says what to upgrade first.
 - **Economy**: market news and indicators in the feed (collectors are being added).
 - **Daily briefing**: one page that sums up the day: a brief written by AI from the top stories (07:15) and the lists it comes from.
 - **Deep read**: study notes from five long DEV Community articles, made by AI every Saturday morning.

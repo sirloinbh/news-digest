@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import type { SecurityBriefData } from './security-brief';
 import { type Advisory, type News, SecurityPage } from './security-page';
 
 const advisory = (over: Partial<Advisory>): Advisory => ({
@@ -31,7 +32,7 @@ const news = (over: Partial<News>): News => ({
 
 const check = { lastSuccessAt: new Date().toISOString(), unreadRepos: [] };
 
-function renderPage(handler: (url: string) => unknown) {
+function renderPage(handler: (url: string) => unknown, brief: SecurityBriefData | null = null) {
   const calls: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -40,13 +41,15 @@ function renderPage(handler: (url: string) => unknown) {
       return Promise.resolve(
         new Response(
           JSON.stringify(
-            url.includes('/critical')
-              ? { critical: [], checks: { dependencies: check, alerts: check } }
-              : url.includes('/alerts')
-                ? { totals: {}, repos: [], trend: [], unreadable: [], check }
-                : url.includes('/dependencies')
-                  ? { check, ...(handler(url) as object) }
-                  : handler(url),
+            url.includes('/security/brief')
+              ? { brief }
+              : url.includes('/critical')
+                ? { critical: [], checks: { dependencies: check, alerts: check } }
+                : url.includes('/alerts')
+                  ? { totals: {}, repos: [], trend: [], unreadable: [], check }
+                  : url.includes('/dependencies')
+                    ? { check, ...(handler(url) as object) }
+                    : handler(url),
           ),
           { status: 200 },
         ),
@@ -159,4 +162,21 @@ test('my repos stand above the advisories, which show 20 rows until expanded', a
   await waitFor(async () => expect(await rows()).toHaveLength(20));
   fireEvent.click(screen.getByRole('radio', { name: 'All' }));
   expect(await rows()).toHaveLength(20);
+});
+
+test('shows the private brief with its day, and says so when there is none', async () => {
+  const empty = () => ({ news: [], repos: [], advisories: [] });
+  renderPage(empty, {
+    day: '2026-12-31',
+    text: '## 먼저 할 일\n\n1. left-pad 1.3.1',
+    createdAt: '2026-12-30T22:10:00.000Z',
+  });
+  const brief = await screen.findByRole('region', { name: 'Security brief' });
+  expect(within(brief).getByText('먼저 할 일')).toBeInTheDocument();
+  expect(within(brief).getByText(/Written by AI on 2026-12-31/)).toBeInTheDocument();
+});
+
+test('without a brief the page says when one is made', async () => {
+  renderPage(() => ({ news: [], repos: [], advisories: [] }));
+  expect(await screen.findByText(/No brief now/)).toBeInTheDocument();
 });
