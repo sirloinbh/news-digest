@@ -5,6 +5,7 @@ import { types } from 'pg';
 
 import { tools } from './ai-tools.js';
 import { registerBriefingRoutes } from './briefing/routes.js';
+import { registerDeepReadRoutes } from './deep-read/routes.js';
 import { registerEconomyRoutes } from './economy/routes.js';
 import { registerFeedRoutes } from './feed/routes.js';
 import { registerJobPostingRoutes } from './jobs-postings/routes.js';
@@ -51,6 +52,7 @@ export function createApp(
   registerHealthRoutes(app, pool);
   registerFeedRoutes(app, pool);
   registerBriefingRoutes(app, pool);
+  registerDeepReadRoutes(app, pool);
   registerEconomyRoutes(app, pool);
   registerJobPostingRoutes(app, pool, options.applicationSaver);
   registerSecurityRoutes(app, pool);

@@ -13,6 +13,7 @@ import { collectQueue } from './collect/queue.js';
 import { dartDisclosures } from './collect/sources/dart.js';
 import { naverNews } from './collect/sources/economy-news.js';
 import { createStarHistory, githubRising } from './collect/sources/github-rising.js';
+import { deepReadQueue } from './deep-read/job.js';
 import { createHoldingsClient, holdingsQueue } from './economy/holdings.js';
 import { indicatorQueue } from './economy/queue.js';
 import { createCareerClient } from './jobs-postings/career.js';
@@ -77,13 +78,14 @@ const server = createApp(pool, {
 const http = createHttp();
 // Summaries go through shared-ai with this app's service token (AI_SERVICE_URL and AI_SERVICE_TOKEN, the same pair the
 // match run and the save route use). Without the token the summary job is off and the feed shows original titles (#5).
-// The daily budget is in estimated tokens. The written morning brief (#199) goes the same way.
+// The daily budget is in estimated tokens. The written morning brief (#199) and the weekly deep read (#198) go the same way.
 const aiUrl = process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111';
 const aiToken = process.env.AI_SERVICE_TOKEN;
 const sharedAi = aiUrl && aiToken ? createSharedAi({ baseUrl: aiUrl, token: aiToken }) : undefined;
 const aiQueues = sharedAi
   ? [
       briefQueue(pool, sharedAi, logJob),
+      deepReadQueue(pool, sharedAi, http, logJob),
       summaryQueue(pool, sharedAi, {
         dailyTokens: Number(process.env.NEWS_AI_DAILY_TOKENS) || 60000,
         log: logJob,

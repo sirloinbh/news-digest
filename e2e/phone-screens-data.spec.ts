@@ -45,7 +45,16 @@ test.beforeAll(async () => {
   );
 });
 
+test.beforeAll(async () => {
+  await pool.query(
+    `INSERT INTO deep_reads (url, week, title, author, reading_minutes, notes)
+     VALUES ($1, date_trunc('week', now())::date, $2, 'An author with a long name', 12, '## Summary\n\nText.')`,
+    [`${longWord}/${SOURCE}`, longTitle],
+  );
+});
+
 test.afterAll(async () => {
+  await pool.query('DELETE FROM deep_reads WHERE url = $1', [`${longWord}/${SOURCE}`]);
   await pool.query('DELETE FROM articles WHERE source_id = $1', [SOURCE]);
   await pool.query('DELETE FROM stories WHERE title LIKE $1', [`${longTitle}%`]);
   await pool.query('DELETE FROM job_postings WHERE source_id = $1', [SOURCE]);
@@ -57,6 +66,7 @@ test.afterAll(async () => {
 const screens = [
   { path: '/', heading: 'Feed' },
   { path: '/briefing', heading: 'Briefing' },
+  { path: '/deep-read', heading: 'Deep read' },
   { path: '/jobs', heading: 'Jobs' },
   { path: '/security', heading: 'Security' },
 ];

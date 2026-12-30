@@ -2,6 +2,7 @@
 // from Zod schemas (z.toJSONSchema), so this file holds only what is specific to the app. `npm run openapi -w backend`
 // writes docs/openapi.json; a test fails when it is out of date or when the table and the routes differ.
 import { briefingQuery } from './briefing/routes.js';
+import { deepReadQuery } from './deep-read/routes.js';
 import {
   feedQuery,
   readAllAnswer,
@@ -28,6 +29,12 @@ export const operations: Record<string, Operation> = {
     summary:
       'Get the morning briefing of a day (the latest by default): the written brief and the top stories of each topic',
     query: briefingQuery,
+    status: [200, 400],
+  },
+  'GET /api/deep-reads': {
+    summary:
+      'Get the study notes of a week (the latest by default) and the nearest weeks that have notes',
+    query: deepReadQuery,
     status: [200, 400],
   },
   'GET /api/feed': {
