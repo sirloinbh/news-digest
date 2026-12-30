@@ -21,6 +21,7 @@ Not deployed yet. It will run at `news-digest.<root domain>` behind the shared o
 - **Security**: advisories (GitHub, CISA known-exploited list, security news), a daily check of the npm lockfiles of my own repositories against OSV, and critical alerts read from GitHub.
 - **Economy**: market news and indicators in the feed (collectors are being added).
 - **Daily briefing**: one page that sums up the day: a brief written by AI from the top stories (07:15) and the lists it comes from.
+- **Deep read**: study notes from five long DEV Community articles, made by AI every Saturday morning.
 - **Push**: a Web Push message for a high job match or a new critical finding.
 - **Read tools for shared-ai**: the stories, postings and alerts can be asked about through the shared AI service.
 

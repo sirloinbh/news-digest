@@ -7,6 +7,7 @@ import { expect, test } from './support/overflow';
 const screens = [
   { path: '/', heading: 'Feed' },
   { path: '/briefing', heading: 'Briefing' },
+  { path: '/deep-read', heading: 'Deep read' },
   { path: '/jobs', heading: 'Jobs' },
   { path: '/security', heading: 'Security' },
 ];
