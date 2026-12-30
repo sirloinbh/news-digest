@@ -8,6 +8,7 @@ import { Pool } from 'pg';
 
 import {
   createSharedAi,
+  JobOff,
   LimitReached,
   parseSummary,
   readEvents,
@@ -132,6 +133,7 @@ async function ownDatabase(t: TestContext) {
     '011_summaries.sql',
     '021_summary_failures.sql',
     '028_summary_usage.sql',
+    '032_summary_calls.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
@@ -322,4 +324,46 @@ test('a summary made while its story was merged away is kept on the story that h
     'SELECT url_key, summary_ko FROM story_summaries WHERE story_id = 2',
   );
   assert.deepEqual(kept.rows, [{ url_key: 'a.example/1', summary_ko: 'about Story 1' }]);
+});
+
+test('the client asks for the summary job and knows a job that is off and an answer that was cut off', async () => {
+  const input = { title: 't', url: 'https://a.example', sources: [] };
+  let job: unknown;
+  const client = (answer: () => Response) =>
+    createSharedAi({
+      baseUrl: 'http://ai.test',
+      token: 't',
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        ({ job } = JSON.parse(init.body as string) as { job: unknown });
+        return answer();
+      }) as typeof fetch,
+    });
+  const off = () => new Response('{"error":"off","code":"job_off"}', { status: 403 });
+  await assert.rejects(client(off).summarize(input), JobOff);
+  assert.equal(job, 'news-digest-summary');
+  // Another 403 is a problem of the service or its settings.
+  const refused = () => new Response('{"error":"no"}', { status: 403 });
+  await assert.rejects(client(refused).summarize(input), ServiceUnavailable);
+  const cut = () =>
+    new Response(
+      sse(
+        { type: 'text', delta: '{"summary":"a","tags":[]}' },
+        { type: 'done', stopped: 'max_tokens' },
+      ),
+    );
+  await assert.rejects(client(cut).summarize(input), SummaryFailed);
+});
+
+test('at most 20 summaries are asked for in a day, and a job that is off ends the run', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  const options = { dailyTokens: 1_000_000, log: quiet };
+  const off: SharedAi = { summarize: () => Promise.reject(new JobOff('news-digest-summary')) };
+  assert.deepEqual(await summarizeTop(pool, off, options), { made: 0, stopped: 'off' });
+  assert.equal((await pool.query('SELECT 1 FROM summary_failures')).rowCount, 0);
+  await pool.query(
+    "INSERT INTO summary_usage (day, tokens, calls) VALUES ((now() AT TIME ZONE 'Asia/Seoul')::date, 10, 18)",
+  );
+  assert.deepEqual(await summarizeTop(pool, fakeAi(1), options), { made: 2, stopped: 'budget' });
+  assert.deepEqual(await summarizeTop(pool, fakeAi(1), options), { made: 0, stopped: 'budget' });
 });

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 
 import { toast, Toaster } from '../../components/ui/sonner';
@@ -44,6 +44,7 @@ test('shows the top stories of each topic with the summary and sources', async (
   renderPage({
     day: '2026-12-04',
     notified: false,
+    brief: null,
     topics: {
       dev: [
         {
@@ -64,6 +65,23 @@ test('shows the top stories of each topic with the summary and sources', async (
   expect(screen.getAllByText('Nothing in this topic yet.')).toHaveLength(2);
 });
 
+test('shows the written brief of the day with its source links', async () => {
+  renderPage({
+    ...withStory,
+    brief: {
+      text: '## 오늘의 핵심\n\n- Go 2 ([Lobsters](https://a.example/7))',
+      createdAt: '2026-12-04T22:15:00.000Z',
+    },
+  });
+  const brief = await screen.findByRole('region', { name: 'Morning brief' });
+  expect(within(brief).getByRole('heading', { name: '오늘의 핵심' })).toBeInTheDocument();
+  expect(within(brief).getByRole('link', { name: /Lobsters/ })).toHaveAttribute(
+    'href',
+    'https://a.example/7',
+  );
+  expect(within(brief).getByText(/Written by AI/)).toBeInTheDocument();
+});
+
 test('says so when there is no briefing yet', async () => {
   renderPage(null);
   expect(await screen.findByText('No briefing yet')).toBeInTheDocument();
@@ -72,6 +90,7 @@ test('says so when there is no briefing yet', async () => {
 const withStory: Briefing = {
   day: '2026-12-04',
   notified: false,
+  brief: null,
   topics: {
     dev: [
       {

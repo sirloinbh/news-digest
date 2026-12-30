@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { PgBoss } from 'pg-boss';
 
+import { briefQueue } from './ai/morning-brief.js';
 import { createSharedAi } from './ai/shared-ai.js';
 import { summaryQueue } from './ai/summaries.js';
 import { createApp } from './app.js';
@@ -76,18 +77,19 @@ const server = createApp(pool, {
 const http = createHttp();
 // Summaries go through shared-ai with this app's service token (AI_SERVICE_URL and AI_SERVICE_TOKEN, the same pair the
 // match run and the save route use). Without the token the summary job is off and the feed shows original titles (#5).
-// The daily budget is in estimated tokens.
+// The daily budget is in estimated tokens. The written morning brief (#199) goes the same way.
 const aiUrl = process.env.AI_SERVICE_URL || 'http://shared-ai-api:3111';
 const aiToken = process.env.AI_SERVICE_TOKEN;
-const summaries =
-  aiUrl && aiToken
-    ? [
-        summaryQueue(pool, createSharedAi({ baseUrl: aiUrl, token: aiToken }), {
-          dailyTokens: Number(process.env.NEWS_AI_DAILY_TOKENS) || 60000,
-          log: logJob,
-        }),
-      ]
-    : [];
+const sharedAi = aiUrl && aiToken ? createSharedAi({ baseUrl: aiUrl, token: aiToken }) : undefined;
+const aiQueues = sharedAi
+  ? [
+      briefQueue(pool, sharedAi, logJob),
+      summaryQueue(pool, sharedAi, {
+        dailyTokens: Number(process.env.NEWS_AI_DAILY_TOKENS) || 60000,
+        log: logJob,
+      }),
+    ]
+  : [];
 // The owner's skills come from dev-career-portfolio through shared-ai's service API. Without the service token (a user
 // step) there is no client and the match run only logs that it skipped.
 // Reading the lockfiles of my private repos needs a GitHub token with read access (a user step); without it the daily
@@ -169,7 +171,7 @@ void jobs.start(
         ...ADVISORY_ADAPTERS.map((adapter) => advisoryQueue(pool, adapter, http, logJob)),
         holdingsQueue(pool, holdings, logJob),
         indicatorQueue(pool, process.env.ECOS_API_KEY, http, logJob),
-        ...summaries,
+        ...aiQueues,
         // Without VAPID keys the briefing is only stored and shown on its page.
         briefingQueue(pool, logJob, {
           cron: process.env.BRIEFING_CRON,

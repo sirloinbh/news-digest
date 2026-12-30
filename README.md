@@ -20,7 +20,7 @@ Not deployed yet. It will run at `news-digest.<root domain>` behind the shared o
 - **Jobs**: new postings (Hacker News "Who is hiring", Saramin, Work24) scored against my own skills and years, and a one-click save into my application list.
 - **Security**: advisories (GitHub, CISA known-exploited list, security news), a daily check of the npm lockfiles of my own repositories against OSV, and critical alerts read from GitHub.
 - **Economy**: market news and indicators in the feed (collectors are being added).
-- **Daily briefing**: one page that sums up the day across the four areas.
+- **Daily briefing**: one page that sums up the day: a brief written by AI from the top stories (07:15) and the lists it comes from.
 - **Push**: a Web Push message for a high job match or a new critical finding.
 - **Read tools for shared-ai**: the stories, postings and alerts can be asked about through the shared AI service.
 

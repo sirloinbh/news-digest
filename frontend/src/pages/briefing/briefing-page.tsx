@@ -1,5 +1,6 @@
 import { ExternalLink } from '../../components/external-link/external-link';
 import { List, ListItem } from '../../components/list/list';
+import { Markdown } from '../../components/markdown/markdown';
 import { QueryResult } from '../../components/query-result/query-result';
 import { SourceText } from '../../components/source-text/source-text';
 import { EmptyState } from '../../components/ui/empty-state';
@@ -17,6 +18,8 @@ export type Briefing = {
   day: string;
   topics: { dev: BriefingStory[]; security: BriefingStory[]; economy: BriefingStory[] };
   notified: boolean;
+  /** The written page of the day; null when none was made. */
+  brief: { text: string; createdAt: string } | null;
 };
 
 const BRIEFING_PATH = '/api/briefing';
@@ -32,7 +35,7 @@ export function BriefingPage() {
     <section aria-labelledby="briefing-title" className="flex flex-col gap-4">
       <h1 id="briefing-title">Briefing</h1>
       <p className="text-body text-muted-foreground">
-        The top stories of each topic, made every morning.
+        The news of the day on one page and the top stories of each topic, made every morning.
       </p>
       <QueryResult query={briefing} label="Loading the briefing">
         {(data) => <Body value={data.briefing} />}
@@ -69,6 +72,14 @@ function Body({ value }: { value: Briefing | null }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-caption text-muted-foreground">{value.day}</p>
+      {value.brief && (
+        <section aria-label="Morning brief" className="flex flex-col gap-2">
+          <Markdown lang="ko">{value.brief.text}</Markdown>
+          <p className="text-caption text-muted-foreground">
+            Written by AI from titles and short summaries. Open a source before you rely on it.
+          </p>
+        </section>
+      )}
       {SECTIONS.map(({ topic, title }) => (
         <section key={topic} aria-label={title} className="flex flex-col gap-2">
           <h2>{title}</h2>

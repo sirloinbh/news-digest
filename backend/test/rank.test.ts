@@ -353,6 +353,7 @@ async function ownDatabase(t: TestContext) {
     '017_feed_settings.sql',
     '021_summary_failures.sql',
     '028_summary_usage.sql',
+    '032_summary_calls.sql',
   ]) {
     await pool.query(
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
