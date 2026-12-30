@@ -5,6 +5,7 @@ import test from 'node:test';
 import type { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
+import { listen } from './listen.js';
 
 // A stand-in pool: these tests check routing and error shapes without a database.
 function fakePool(query: () => Promise<unknown>) {
@@ -12,7 +13,7 @@ function fakePool(query: () => Promise<unknown>) {
 }
 
 async function get(pool: Pool, path: string, init?: RequestInit) {
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   try {
     const { port } = server.address() as AddressInfo;
     const res = await fetch(`http://127.0.0.1:${port}${path}`, init);

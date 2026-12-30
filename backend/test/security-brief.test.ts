@@ -21,6 +21,7 @@ import {
   readSecurityBrief,
   securityBriefQueue,
 } from '../src/security-alerts/brief.js';
+import { listen } from './listen.js';
 
 // The private security brief (#200). Made-up repos and findings; shared-ai is a fake.
 
@@ -152,7 +153,7 @@ test('the brief is on its route only: not in the log, the job result or an AI to
   assert.deepEqual(result, { made: true });
   assert.doesNotMatch(JSON.stringify([lines, result]), /left-pad|Upgrade/);
   assert.ok(!tools.some((tool) => /brief/.test(tool.name)));
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const { port } = server.address() as AddressInfo;
   const response = await fetch(`http://127.0.0.1:${port}/api/security/brief`);

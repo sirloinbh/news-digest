@@ -22,6 +22,7 @@ import { listIdsToFetch, saveFindings, saveVuln } from '../src/security-deps/sto
 import { cisaKevAdvisories } from '../src/security-feeds/cisa-kev-advisories.js';
 import { advisoryQueue } from '../src/security-feeds/queue.js';
 import { saveAdvisories, saveExploitedCves } from '../src/security-feeds/store.js';
+import { listen } from './listen.js';
 
 // The critical-finding watch (#25). Fixtures only: no push channel exists yet, so the notifier is a fake.
 
@@ -451,7 +452,7 @@ test('the critical route lists the open critical findings with their issue draft
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
   await seed(pool);
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const res = await fetch(
     `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/security/critical`,

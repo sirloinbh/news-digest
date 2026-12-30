@@ -29,6 +29,7 @@ import {
 import type { Advisory } from '../src/security-feeds/types.js';
 import { HttpError } from '../src/standard/http.js';
 import { NonRetryable } from '../src/standard/jobs.js';
+import { listen } from './listen.js';
 
 // Security feeds (#21). Every answer here is a made-up fixture: CI makes no network calls.
 
@@ -394,7 +395,7 @@ test('the security routes validate the severity filter', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
   await saveAdvisories(pool, 'github-advisories', [advisory({})]);
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const get = async (path: string) => {

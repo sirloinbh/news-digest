@@ -13,6 +13,7 @@ import { ECONOMY_SOURCES } from '../src/collect/sources/economy-news.js';
 import type { Http } from '../src/collect/types.js';
 import { fetchIndicators, range } from '../src/economy/ecos.js';
 import { indicatorQueue } from '../src/economy/queue.js';
+import { listen } from './listen.js';
 
 // DART disclosures and ECOS indicators (#29). Every answer is a made-up fixture: CI makes no network calls.
 
@@ -176,7 +177,7 @@ test('a run stores the points, a second run changes nothing, and the route gives
   await queue.handler({}, job);
   const rows = await pool.query('SELECT count(*)::int AS n FROM economy_indicators');
   assert.equal(rows.rows[0].n, 6); // 2 points for each of the 3 indicators: the same fixture answers all three
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const res = await fetch(
     `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/economy/indicators`,
@@ -197,7 +198,7 @@ test('a run stores the points, a second run changes nothing, and the route gives
 test('before the first run every indicator is null', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const res = await fetch(
     `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/economy/indicators`,

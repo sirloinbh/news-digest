@@ -14,6 +14,8 @@ import { alertQueue } from '../src/security-alerts/queue.js';
 import { readDashboard } from '../src/security-alerts/store.js';
 import { HttpError } from '../src/standard/http.js';
 import { NonRetryable } from '../src/standard/jobs.js';
+import { useDatabaseClock } from './database-clock.js';
+import { listen } from './listen.js';
 
 // The alert dashboard (#24). Every GitHub answer is a made-up fixture: CI makes no network calls.
 
@@ -310,6 +312,7 @@ async function ownDatabase(t: TestContext) {
 test('the dashboard shows open alerts by repo and severity, resolves fixed ones, and keeps unread kinds', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
+  await useDatabaseClock(t, pool);
   const first = fixtureFetch();
   const reader = createAlertReader({ token: 't', fetchImpl: first.fetchImpl });
   const result = (await alertQueue(pool, reader, ['sirloinbh/a'], quiet).handler({}, job)) as {
@@ -348,6 +351,7 @@ test('the dashboard shows open alerts by repo and severity, resolves fixed ones,
 test('open alerts past the first page, or past the page limit, are not resolved', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
+  await useDatabaseClock(t, pool);
   const run = async (total: number) => {
     await pool.query("UPDATE repo_alerts SET last_seen_at = now() - interval '1 day'");
     return (await alertQueue(
@@ -395,7 +399,7 @@ test('unread lists are stored per repo, keep their alerts and clear once they ca
 test('the alerts route answers the dashboard', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const res = await fetch(
     `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/security/alerts`,

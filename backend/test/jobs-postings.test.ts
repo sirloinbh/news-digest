@@ -27,6 +27,8 @@ import type { Posting } from '../src/jobs-postings/types.js';
 import { work24 } from '../src/jobs-postings/work24.js';
 import { HttpError } from '../src/standard/http.js';
 import { NonRetryable } from '../src/standard/jobs.js';
+import { useDatabaseClock } from './database-clock.js';
+import { listen } from './listen.js';
 
 // Job posting adapters, filters and store (#16). Every answer here is a made-up fixture: CI makes no network calls.
 
@@ -278,6 +280,7 @@ async function ownDatabase(t: TestContext) {
 test('new postings are added once, a missing one is closed, and a returning one opens again', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
+  await useDatabaseClock(t, pool);
   const a = posting({ externalId: 'a' });
   const b = posting({ externalId: 'b', url: 'https://jobs.example/b' });
   const run = (complete = true) => ({ startedAt: new Date(Date.now() - 5000), complete });
@@ -317,6 +320,7 @@ test('new postings are added once, a missing one is closed, and a returning one 
 test('the filters hide a posting without closing it, and only a search that found it can close it', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
+  await useDatabaseClock(t, pool);
   const now = Math.floor(Date.now() / 1000);
   const row = (id: string, region: string, min: number) => ({
     id,
@@ -455,7 +459,7 @@ test('the filter and posting routes validate input and list open and closed post
       complete: false,
     },
   );
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const send = async (path: string, init?: RequestInit) => {

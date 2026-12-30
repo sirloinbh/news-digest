@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
 import { LIST_TOOL } from '../src/standard/tools.js';
+import { listen } from './listen.js';
 
 // The AI tool call end to end (project-standards#1355): a call signed like shared-ai's goes through the real app, the
 // real routes and the real database, and the answer holds the made-up fixture story. No shared-ai, no deploy and no
@@ -83,7 +84,7 @@ async function ownDatabase(t: TestContext) {
 test('a call signed like shared-ai lists the tools and reads the stories, and the call is audited', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
-  const server = createApp(pool, { toolsPublicKey: publicPem }).listen(0);
+  const server = await listen(createApp(pool, { toolsPublicKey: publicPem }));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (path: string, token: string | null, body?: object) => {
@@ -158,7 +159,7 @@ test('a call signed like shared-ai lists the tools and reads the stories, and th
 test('without the shared-ai public key the tool routes are not served', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const res = await fetch(`${base}/internal/tools`, {

@@ -8,6 +8,7 @@ import type { Pool } from 'pg';
 import { createApp } from '../src/app.js';
 import { type ApplicationSaver, createApplicationSaver } from '../src/jobs-postings/save.js';
 import { HttpError } from '../src/standard/http.js';
+import { listen } from './listen.js';
 
 // Saving a posting to the application pipeline (#19). The shared-ai answer and the database are fixtures.
 
@@ -107,8 +108,7 @@ async function post(
   path: string,
   auth?: express.RequestHandler,
 ) {
-  const server = createApp(pool, { applicationSaver: saver, auth }).listen(0, '127.0.0.1');
-  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const server = await listen(createApp(pool, { applicationSaver: saver, auth }));
   try {
     const response = await fetch(
       `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`,
