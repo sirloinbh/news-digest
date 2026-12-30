@@ -6,6 +6,7 @@ import { createAuthMiddleware } from '@sirloinbh/auth-client';
 import type { Pool } from 'pg';
 
 import { createApp } from '../src/app.js';
+import { listen } from './listen.js';
 
 // The shared sign-in guards /api (ADR-0015). A fake auth service stands in for sirloinbh/shared-auth
 // and a fake pool for PostgreSQL, so these run without either.
@@ -21,7 +22,7 @@ async function get(path: string, cookie?: string) {
     },
   });
   const pool = { query: async () => ({ rows: [] }) } as unknown as Pool;
-  const server = createApp(pool, { auth }).listen(0);
+  const server = await listen(createApp(pool, { auth }));
   try {
     const { port } = server.address() as AddressInfo;
     const init = cookie ? { headers: { cookie } } : {};

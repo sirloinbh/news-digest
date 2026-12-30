@@ -12,7 +12,7 @@ Screenshots arrive with the first deploy and the screenshot work in [project-sta
 
 ## Demo
 
-Not deployed yet. It will run at `news-digest.<root domain>` behind the shared owner-only sign-in, so there is no public demo. To try it, follow [Run](#run).
+It runs at `https://news-digest.daysofme.com` behind the shared owner-only sign-in, so there is no public demo. To try it, follow [Run](#run).
 
 ## Features
 

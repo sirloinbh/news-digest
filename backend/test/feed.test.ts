@@ -11,6 +11,7 @@ import { createApp } from '../src/app.js';
 import { feedQuery, stateBody } from '../src/feed/routes.js';
 import { keywordPattern, settingsSchema } from '../src/feed/settings.js';
 import { operations } from '../src/openapi.js';
+import { listen } from './listen.js';
 import { expectResponse } from './standard/response.js';
 
 // The feed query and its read and bookmark state (#6). Made-up stories only.
@@ -107,7 +108,7 @@ type Item = {
 test('tabs, search, read and bookmark state work over the API', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const send = async (path: string, init?: RequestInit) => {
@@ -213,7 +214,7 @@ test('stories about my stack get the badge and rank higher, and muted words hide
       [`https://b.example/${i}`, `b.example/${i}`, title, story.rows[0].id],
     );
   }
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (path: string, init?: RequestInit) => {
@@ -287,7 +288,7 @@ test('mark all as read covers the list of one topic up to its load, and can be u
   };
   const muted = await add('Crypto token pumps');
   const old = await add('Old news', "now() - interval '90 days'", "now() - interval '90 days'");
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const send = async (method: string, path: string, body?: unknown) => {

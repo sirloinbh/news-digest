@@ -12,6 +12,7 @@ import { createApp } from '../src/app.js';
 import { briefingQueue, DEFAULT_BRIEFING_CRON } from '../src/briefing/queue.js';
 import { makeBriefing, PER_TOPIC, readBriefing } from '../src/briefing/store.js';
 import type { JobInfo } from '../src/standard/jobs.js';
+import { listen } from './listen.js';
 
 type Answer = { briefing: { day: string; notified: boolean; topics: { dev: unknown[] } } | null };
 
@@ -175,7 +176,7 @@ test('a briefing stored without any story is filled in and pushed by a later run
 test('the briefing route and the today_summary tool answer', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const get = async (path: string) => {

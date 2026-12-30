@@ -19,6 +19,7 @@ import type { Http } from '../src/collect/types.js';
 import { longArticles } from '../src/deep-read/articles.js';
 import { writeDeepReads } from '../src/deep-read/job.js';
 import { type DeepReadWeek, readWeek } from '../src/deep-read/store.js';
+import { listen } from './listen.js';
 
 // The weekly deep read (#198). dev.to and shared-ai are fakes: no test makes a network call.
 
@@ -148,7 +149,7 @@ test('five articles a week get notes, never the same one twice, and no text is s
   assert.ok(next.older && next.older < next.week);
   assert.equal(next.newer, null);
 
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/deep-reads`;
   const get = async (query = '') => {

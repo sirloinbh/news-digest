@@ -21,6 +21,8 @@ import { listFindingsByRepo, saveFindings } from '../src/security-deps/store.js'
 import { listAdvisories, saveAdvisories } from '../src/security-feeds/store.js';
 import { HttpError } from '../src/standard/http.js';
 import { NonRetryable } from '../src/standard/jobs.js';
+import { useDatabaseClock } from './database-clock.js';
+import { listen } from './listen.js';
 
 // The dependency check (#22). Every GitHub and OSV answer here is a made-up fixture: CI makes no network calls.
 
@@ -293,6 +295,7 @@ const osvWith = (ids: Record<string, string[]>): OsvClient => ({
 test('a fixture lockfile with a known vulnerable version marks the advisory as affecting that repo', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
+  await useDatabaseClock(t, pool);
   await saveAdvisories(pool, 'github-advisories', [
     {
       advisoryId: 'GHSA-1',
@@ -353,6 +356,7 @@ test('a fixture lockfile with a known vulnerable version marks the advisory as a
 test('a finding that is gone from a fresh lockfile is resolved, and one in an unread repo is kept', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
+  await useDatabaseClock(t, pool);
   const finding = (repo: string, osvId: string) => ({
     repo,
     package: 'left-pad',
@@ -399,7 +403,7 @@ test('the dependencies route lists open findings by repo', async (t) => {
     ['sirloinbh/app'],
     new Date(0),
   );
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const res = await fetch(
     `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/security/dependencies`,
@@ -415,7 +419,7 @@ test('the dependencies route lists open findings by repo', async (t) => {
 test('the dependency check is recorded and returned with the findings and the critical list', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/security`;
   const checkOf = async () =>

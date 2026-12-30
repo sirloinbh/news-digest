@@ -11,6 +11,7 @@ import { linkStories, makeBrief, readBrief } from '../src/ai/morning-brief.js';
 import { type AskAi, createSharedAi, JobOff, SummaryFailed } from '../src/ai/shared-ai.js';
 import { createApp } from '../src/app.js';
 import { makeBriefing } from '../src/briefing/store.js';
+import { listen } from './listen.js';
 
 // The written morning brief (#199). shared-ai is a fake: no test makes a network call.
 
@@ -122,7 +123,7 @@ test('the brief is written once a day from fresh stories, without the blocked so
     (await readBrief(pool, day))!.text,
     /Rust 2 \(\[Hacker News\]\(https:\/\/a\.example/,
   );
-  const server = createApp(pool).listen(0);
+  const server = await listen(createApp(pool));
   t.after(() => void server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const get = async () =>
