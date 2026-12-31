@@ -1,15 +1,22 @@
-import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
 import { urlKey } from '../collect/url.js';
 import type { Db } from '../routes/shared.js';
 import type { JobLog, JobQueue } from '../standard/jobs.js';
+import { type Picked, pickStories } from './morning-brief.js';
 import { JobOff, LimitReached, type SharedAi, SummaryFailed } from './shared-ai.js';
 
-/** Only the hottest stories get a summary (AGENTS.project.md "Budgets"). */
-const TOP_COUNT = 20;
-/** A run summarizes at most this many stories, so one run stays short and a failing service is not hammered. */
-const PER_RUN = 8;
+/**
+ * When the job runs (Asia/Seoul), and how many calls the day may have had by the end of each run (#211). The first run is
+ * for the brief of 07:15. The rest of the day is for stories that get hot later; the next brief can use those too. A
+ * run that could not spend its part leaves it to the next one.
+ */
+const RUNS = [
+  { hour: 6, callsByThen: 12 },
+  { hour: 12, callsByThen: 16 },
+  { hour: 18, callsByThen: 20 },
+] as const;
+const SUMMARY_CRON = `50 ${RUNS.map((run) => run.hour).join(',')} * * *`;
 /** Calls a Seoul day at most: the cost estimate of #199 is for 20 summaries a day. */
-const PER_DAY = 20;
+const PER_DAY = RUNS[RUNS.length - 1].callsByThen;
 /** A story whose calls failed this many times in one Seoul day is left alone until tomorrow. */
 const MAX_FAILURES_PER_DAY = 2;
 /** Worst case for one call, checked against the budget before it is made. */
@@ -38,41 +45,54 @@ async function recordUsage(db: Db, tokens: number): Promise<void> {
   );
 }
 
-type Candidate = { id: number; url: string; sources: string };
+/** The calls the day may have had after a run in this hour. */
+export function callsBy(hour: number): number {
+  return RUNS.filter((run) => run.hour <= hour).at(-1)?.callsByThen ?? RUNS[0].callsByThen;
+}
+
+/** The hottest story of every topic first, then the second of every topic, and so on. */
+function byTurns(picked: Picked[]): Picked['story'][] {
+  const place = new Map<string, number>();
+  return picked
+    .map(({ topic, story }) => {
+      const turn = place.get(topic) ?? 0;
+      place.set(topic, turn + 1);
+      return { turn, story };
+    })
+    .sort((a, b) => a.turn - b.turn)
+    .map(({ story }) => story);
+}
 
 /**
- * Summarizes the top stories that have no summary yet, within the daily token budget (estimated tokens) and `PER_DAY`,
- * both counted per Seoul day in `summary_usage`. Returns how many were made and why it stopped. A story whose answer is
- * unusable stays without a summary and shows its original title and link; the next run tries it again. When shared-ai
- * itself fails the run stops and throws, so the job retries with backoff and no story is charged for the outage.
+ * Summarizes the stories that the next brief would take and that have no summary yet, within the daily token budget
+ * (estimated tokens) and `maxCalls`, both counted per Seoul day in `summary_usage`. Returns how many were made and why
+ * it stopped. A story whose answer is unusable stays without a summary and shows its original title and link; the next
+ * run tries it again. When shared-ai itself fails the run stops and throws, so the job retries with backoff and no story
+ * is charged for the outage.
  */
 export async function summarizeTop(
   db: Db,
   ai: SharedAi,
-  options: { dailyTokens: number; log: JobLog },
+  options: { dailyTokens: number; maxCalls?: number; log: JobLog },
 ): Promise<{ made: number; stopped: 'done' | 'budget' | 'limit' | 'off' }> {
   const used = await db.query<{ tokens: number; calls: number }>(
     `SELECT tokens, calls FROM summary_usage WHERE day = (now() AT TIME ZONE 'Asia/Seoul')::date`,
   );
   let spent = Number(used.rows[0]?.tokens ?? 0);
   let calls = used.rows[0]?.calls ?? 0;
-  const top = await db.query<Candidate>(
-    `SELECT s.id, s.url,
-            (SELECT string_agg(DISTINCT src.name, ', ') FROM articles a JOIN sources src ON src.id = a.source_id
-              WHERE a.story_id = s.id) AS sources
-       FROM (SELECT id, url, hot_score, published_at FROM stories ORDER BY hot_score DESC, published_at DESC NULLS LAST, id LIMIT $1) s
-      WHERE NOT EXISTS (SELECT 1 FROM story_summaries m WHERE m.story_id = s.id)
-        AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id = ANY($3::text[]))
-        AND NOT EXISTS (SELECT 1 FROM summary_failures x
-                         WHERE x.story_id = s.id AND x.attempts >= $4
-                           AND x.failed_on = (now() AT TIME ZONE 'Asia/Seoul')::date)
-      ORDER BY s.hot_score DESC, s.published_at DESC NULLS LAST, s.id
-      LIMIT $2`,
-    [TOP_COUNT, PER_RUN, [...AI_BLOCKED_SOURCES], MAX_FAILURES_PER_DAY],
+  const maxCalls = Math.min(options.maxCalls ?? PER_DAY, PER_DAY);
+  const failed = await db.query<{ story_id: number | string }>(
+    `SELECT story_id FROM summary_failures
+      WHERE attempts >= $1 AND failed_on = (now() AT TIME ZONE 'Asia/Seoul')::date`,
+    [MAX_FAILURES_PER_DAY],
+  );
+  const leftAlone = new Set(failed.rows.map((row) => Number(row.story_id)));
+  const stories = byTurns(await pickStories(db)).filter(
+    (story) => !story.summary && !leftAlone.has(Number(story.id)),
   );
   let made = 0;
-  for (const story of top.rows) {
-    if (calls >= PER_DAY || spent + CALL_RESERVE > options.dailyTokens) {
+  for (const story of stories) {
+    if (calls >= maxCalls || spent + CALL_RESERVE > options.dailyTokens) {
       options.log({ event: 'summaries_budget_spent', spent, calls, made });
       return { made, stopped: 'budget' };
     }
@@ -90,7 +110,7 @@ export async function summarizeTop(
       const result = await ai.summarize({
         title: title.rows[0].title,
         url: story.url,
-        sources: (story.sources ?? '').split(', ').filter(Boolean),
+        sources: story.sources,
       });
       spent += result.tokens;
       calls++;
@@ -163,10 +183,14 @@ export function summaryQueue(
   return {
     name: 'summarize-top',
     policy: 'singleton',
-    schedule: '10,40 * * * *',
+    schedule: SUMMARY_CRON,
     expireInSeconds: 900,
     async handler() {
-      const result = await summarizeTop(db, ai, options);
+      const now = await db.query<{ hour: number }>(
+        `SELECT extract(hour FROM now() AT TIME ZONE 'Asia/Seoul')::int AS hour`,
+      );
+      const maxCalls = callsBy(now.rows[0].hour);
+      const result = await summarizeTop(db, ai, { ...options, maxCalls });
       options.log({ event: 'summaries_done', ...result });
       return result;
     },

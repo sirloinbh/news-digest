@@ -22,12 +22,12 @@ const HEADINGS: Record<Topic, string> = {
   economy: 'Economy',
 };
 
-type Picked = { topic: Topic; story: FeedItem };
+export type Picked = { topic: Topic; story: FeedItem };
 
 export type Brief = { text: string; createdAt: string };
 
 /** The fresh top stories of each topic that may go to an AI, without those of the last brief. A story counts once. */
-async function pickStories(db: Db): Promise<Picked[]> {
+export async function pickStories(db: Db): Promise<Picked[]> {
   const last = await db.query<{ story_ids: (string | number)[] }>(
     'SELECT story_ids FROM morning_briefs ORDER BY day DESC LIMIT 1',
   );

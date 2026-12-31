@@ -351,8 +351,10 @@ async function ownDatabase(t: TestContext) {
     '011_summaries.sql',
     '014_story_state.sql',
     '017_feed_settings.sql',
+    '019_held_securities.sql',
     '021_summary_failures.sql',
     '028_summary_usage.sql',
+    '031_morning_briefs.sql',
     '032_summary_calls.sql',
   ]) {
     await pool.query(
@@ -486,13 +488,15 @@ test('a merged story hands its bookmark, read mark and summary to the story that
   await pool.query(
     "INSERT INTO sources (id, name) VALUES ('hacker-news', 'HN'), ('lobsters', 'Lobsters')",
   );
-  const post = (url: string, title: string) => ({ ...link(10, 1), url, title });
+  // Only a story of the last hours is summarized, so this test runs on the real clock.
+  const now = new Date();
+  const post = (url: string, title: string) => ({ ...link(10, 1, now), url, title });
   const a = post('https://a.example/one', 'alpha beta gamma delta');
   const b = post('https://b.example/two', 'wholly separate headline here');
   await saveItems(pool, 'hacker-news', [a]);
-  await refreshStories(pool, NOW);
+  await refreshStories(pool, now);
   await saveItems(pool, 'hacker-news', [b]);
-  await refreshStories(pool, NOW);
+  await refreshStories(pool, now);
   const [storyA, storyB] = (
     await pool.query<{ id: string }>('SELECT id FROM stories ORDER BY id')
   ).rows.map((row) => Number(row.id));
@@ -519,7 +523,7 @@ test('a merged story hands its bookmark, read mark and summary to the story that
 
   // Another source carries A's headline under B's link, which joins the two.
   await saveItems(pool, 'lobsters', [post('https://b.example/two', 'alpha beta gamma delta')]);
-  assert.equal(await refreshStories(pool, NOW), 1);
+  assert.equal(await refreshStories(pool, now), 1);
   const saved = await listFeed(pool, {
     topic: 'dev',
     q: '',

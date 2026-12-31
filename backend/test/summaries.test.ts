@@ -16,7 +16,7 @@ import {
   type SharedAi,
   SummaryFailed,
 } from '../src/ai/shared-ai.js';
-import { summarizeTop } from '../src/ai/summaries.js';
+import { callsBy, summarizeTop, summaryQueue } from '../src/ai/summaries.js';
 
 // Summaries through shared-ai (#5). shared-ai is replaced by a fake: CI makes no network calls.
 
@@ -131,8 +131,12 @@ async function ownDatabase(t: TestContext) {
     '003_articles.sql',
     '004_stories.sql',
     '011_summaries.sql',
+    '014_story_state.sql',
+    '017_feed_settings.sql',
+    '019_held_securities.sql',
     '021_summary_failures.sql',
     '028_summary_usage.sql',
+    '031_morning_briefs.sql',
     '032_summary_calls.sql',
   ]) {
     await pool.query(
@@ -366,4 +370,53 @@ test('at most 20 summaries are asked for in a day, and a job that is off ends th
   );
   assert.deepEqual(await summarizeTop(pool, fakeAi(1), options), { made: 2, stopped: 'budget' });
   assert.deepEqual(await summarizeTop(pool, fakeAi(1), options), { made: 0, stopped: 'budget' });
+});
+
+test('the day has 12 calls for the brief, 4 more from noon and 4 more in the evening', () => {
+  assert.deepEqual([0, 6, 7, 11, 12, 17, 18, 23].map(callsBy), [12, 12, 12, 12, 16, 16, 20, 20]);
+  const queue = summaryQueue({} as Pool, fakeAi(1), { dailyTokens: 1, log: quiet });
+  assert.equal(queue.schedule, '50 6,12,18 * * *');
+});
+
+test('the stories of the next brief get a summary, one topic after the other, up to the part of the day (#211)', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await pool.query(
+    "INSERT INTO sources (id, name) VALUES ('cisa-kev', 'CISA'), ('maeil-stock', 'Maeil'), ('naver-news', 'Naver')",
+  );
+  const add = async (source: string, title: string, hot: number) => {
+    const url = `https://${source}.example/${encodeURIComponent(title)}`;
+    const story = await pool.query<{ id: string }>(
+      'INSERT INTO stories (title, url, hot_score) VALUES ($1, $2, $3) RETURNING id',
+      [title, url, hot],
+    );
+    await pool.query(
+      'INSERT INTO articles (source_id, url, url_key, title, story_id) VALUES ($1, $2, $2, $3, $4)',
+      [source, url, title, story.rows[0].id],
+    );
+    return story.rows[0].id;
+  };
+  // Every developer story is hotter than these, as on the first morning on the server.
+  await add('cisa-kev', 'Security 1', 0.2);
+  await add('cisa-kev', 'Security 2', 0.1);
+  await add('maeil-stock', 'Economy 1', 0.2);
+  await add('naver-news', 'Naver only', 9);
+  const inLastBrief = await add('s', 'In the last brief', 99);
+  await pool.query(
+    "INSERT INTO morning_briefs (day, body, story_ids) VALUES (current_date - 1, 'x', $1)",
+    [[inLastBrief]],
+  );
+  const calls: string[] = [];
+  const options = { dailyTokens: 1_000_000, log: quiet };
+  assert.deepEqual(await summarizeTop(pool, fakeAi(1, calls), { ...options, maxCalls: 4 }), {
+    made: 4,
+    stopped: 'budget',
+  });
+  assert.deepEqual(calls, ['Story 1', 'Security 1', 'Economy 1', 'Story 2']);
+  // The next part of the day goes on where the first one stopped.
+  assert.deepEqual(await summarizeTop(pool, fakeAi(1, calls), { ...options, maxCalls: 6 }), {
+    made: 2,
+    stopped: 'budget',
+  });
+  assert.deepEqual(calls.slice(4), ['Security 2', 'Story 3']);
 });
