@@ -26,7 +26,7 @@ type Row = { day: string; topics: Record<Topic, BriefingStory[]>; notified_at: D
  */
 export async function topStories(
   db: Db,
-  options: { forAi?: boolean; toKeep?: boolean } = {},
+  options: { toKeep?: boolean } = {},
 ): Promise<Record<Topic, BriefingStory[]>> {
   const topics = {} as Record<Topic, BriefingStory[]>;
   for (const topic of TOPICS) {
@@ -37,7 +37,6 @@ export async function topStories(
       unread: false,
       limit: PER_TOPIC,
       offset: 0,
-      forAi: options.forAi,
       toKeep: options.toKeep,
     };
     let items = await listFeed(db, { ...query, freshOnly: topic === 'economy' });

@@ -1,12 +1,12 @@
 import { z } from 'zod/v4';
 
-import { topStories } from './briefing/store.js';
 import { listFeed } from './feed/store.js';
 import { TOPICS } from './feed/topics.js';
 import { listPostings } from './jobs-postings/store.js';
 import type { Db } from './routes/shared.js';
 import { readDashboard } from './security-alerts/store.js';
 import { defineTool } from './standard/tools.js';
+import { todaySummary } from './today-summary.js';
 
 // The AI tools of the app (ADR-0017, docs/ai-tools.md in project-standards). Read-only: shared-ai's AI shell reads the
 // stories, job postings and security alerts, and the home page of the apps (project-standards #1312) asks every app
@@ -67,13 +67,13 @@ export const tools = [
   defineTool({
     name: 'today_summary',
     description:
-      'The top stories of today for each topic (developer, security, economy), with a short Korean summary when there is one.',
-    input: z.object({}),
+      "Today's figures of this app (Asia/Seoul date): a headline and up to 4 label/value pairs. Counts only; list_top_stories has the stories.",
+    input: z.object({ date: z.iso.date().optional() }),
     access: 'read',
     action: 'read',
-    entity: 'story',
-    run: async (_input, { db }: { db: Db }) => ({
-      result: { topics: await topStories(db, { forAi: true }) },
+    entity: 'summary',
+    run: async ({ date }, { db }: { db: Db }) => ({
+      result: await todaySummary(db, date ?? null),
     }),
   }),
 ];

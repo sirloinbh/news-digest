@@ -123,6 +123,15 @@ test('a call signed like shared-ai lists the tools and reads the stories, and th
   );
   const today = await call('/internal/tools/today_summary', callToken('today_summary'), {});
   assert.equal(today.status, 200);
+  // The shape that home and shared-ai check (#213).
+  const { date, ...summary } = today.body.result as { date: string };
+  assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(summary, {
+    headline: '1 new story',
+    items: [{ label: 'Developer', value: '1' }],
+    empty: false,
+    path: '/briefing',
+  });
 
   // The call left an audit row for the AI client, with no story text in it.
   const audit = await pool.query<{
