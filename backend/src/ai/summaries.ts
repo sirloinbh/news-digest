@@ -51,7 +51,7 @@ export function callsBy(hour: number): number {
 }
 
 /** The hottest story of every topic first, then the second of every topic, and so on. */
-export function byTurns(picked: Picked[]): Picked['story'][] {
+function byTurns(picked: Picked[]): Picked['story'][] {
   const place = new Map<string, number>();
   return picked
     .map(({ topic, story }) => {
