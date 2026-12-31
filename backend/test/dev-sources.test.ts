@@ -59,6 +59,33 @@ test('the Lobsters adapter reads the hottest posts and links a text post to its 
   assert.equal(second.score, 5);
 });
 
+test('one malformed story drops only itself, and an answer without a usable story fails (#210)', async () => {
+  // The shape of a text post on the live site: `url` is null.
+  const text = {
+    title: 'London meetup',
+    url: null,
+    comments_url: 'https://lobste.rs/s/ghi/london_meetup',
+    submitter_user: 'carol',
+  };
+  const good = { title: 'Good', url: 'https://a.example/good' };
+  const posts = await lobsters.fetch(answer([{ title: 7 }, text, good]), none);
+  assert.ok(!posts.notModified);
+  assert.deepEqual(
+    posts.items.map((i) => i.url),
+    ['https://lobste.rs/s/ghi/london_meetup', 'https://a.example/good'],
+  );
+  assert.equal(posts.skipped, 1);
+  const articles = await devTo.fetch(answer([{ ...good, user: null }, { title: 'No url' }]), none);
+  assert.ok(!articles.notModified);
+  assert.equal(articles.items.length, 1);
+  assert.equal(articles.skipped, 1);
+  for (const adapter of [lobsters, devTo]) {
+    await assert.rejects(adapter.fetch(answer([{ title: 7 }, 'x']), none));
+    const empty = await adapter.fetch(answer([]), none);
+    assert.ok(!empty.notModified && empty.items.length === 0);
+  }
+});
+
 test('the Lobsters adapter accepts a submitter object and passes a 304 through', async () => {
   const object = await lobsters.fetch(
     answer([{ title: 'T', url: 'https://a.example/t', submitter_user: { username: 'bob' } }]),
