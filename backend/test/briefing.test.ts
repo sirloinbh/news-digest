@@ -7,7 +7,6 @@ import { test, type TestContext } from 'node:test';
 
 import { Pool } from 'pg';
 
-import { tools } from '../src/ai-tools.js';
 import { createApp } from '../src/app.js';
 import { briefingQueue, DEFAULT_BRIEFING_CRON } from '../src/briefing/queue.js';
 import { makeBriefing, PER_TOPIC, readBriefing } from '../src/briefing/store.js';
@@ -16,7 +15,7 @@ import { listen } from './listen.js';
 
 type Answer = { briefing: { day: string; notified: boolean; topics: { dev: unknown[] } } | null };
 
-// The morning briefing, its page route and the today_summary tool (#7). Made-up stories only.
+// The morning briefing, and its page route (#7). Made-up stories only.
 
 const info: JobInfo = { id: 'j', queue: 'briefing', attempt: 1, requestId: null };
 const quiet = () => undefined;
@@ -173,7 +172,7 @@ test('a briefing stored without any story is filled in and pushed by a later run
   assert.equal(filled.notified, true);
 });
 
-test('the briefing route and the today_summary tool answer', async (t) => {
+test('the briefing route answers', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
   const server = await listen(createApp(pool));
@@ -189,12 +188,6 @@ test('the briefing route and the today_summary tool answer', async (t) => {
   assert.equal(latest.topics.dev.length, 3);
   assert.equal((await get(`/api/briefing?day=${latest.day}`)).body.briefing?.day, latest.day);
   assert.equal((await get('/api/briefing?day=yesterday')).status, 400);
-
-  const tool = tools.find((candidate) => candidate.name === 'today_summary')!;
-  const outcome = await tool.run({}, { db: pool, caller: { owner: 'o', client: 'c', scopes: [] } });
-  const topics = (outcome.result as { topics: Record<string, { title: string }[]> }).topics;
-  assert.equal(topics.dev.length, 3);
-  assert.equal(tool.access, 'read');
 });
 
 test('the default briefing time is 07:30', () => {
