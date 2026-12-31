@@ -9,4 +9,4 @@ None of the 35 stories of the first brief had a summary. The 20 summaries of the
 
 To undo: revert this pull request.
 
-Test: `backend/test/summaries.test.ts`.
+Tests: `backend/test/summaries.test.ts` and `backend/test/rank.test.ts`.
