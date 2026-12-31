@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { readEach } from '../read-each.js';
 import { clipText } from '../text.js';
 import type { Adapter, Item } from '../types.js';
 
@@ -11,14 +12,14 @@ const ENDPOINT = `https://dev.to/api/articles?top=1&per_page=${MAX_ITEMS}`;
 const article = z.object({
   title: z.string(),
   url: z.string(),
-  published_timestamp: z.string().optional(),
-  public_reactions_count: z.number().optional(),
-  comments_count: z.number().optional(),
+  published_timestamp: z.string().nullish(),
+  public_reactions_count: z.number().nullish(),
+  comments_count: z.number().nullish(),
   // The list endpoint sends the tags as an array of names.
-  tag_list: z.union([z.array(z.string()), z.string()]).optional(),
-  user: z.object({ username: z.string().optional() }).optional(),
+  tag_list: z.union([z.array(z.string()), z.string()]).nullish(),
+  user: z.object({ username: z.string().nullish() }).nullish(),
 });
-const articles = z.array(article).max(200);
+const articles = z.array(z.unknown()).max(200);
 
 export const devTo: Adapter = {
   id: 'dev-to',
@@ -27,8 +28,9 @@ export const devTo: Adapter = {
   async fetch(http, conditional) {
     const response = await http.get(ENDPOINT, conditional);
     if (response.status === 304) return { notModified: true };
+    const { rows, skipped } = readEach(article, articles.parse(JSON.parse(response.body)));
     const items: Item[] = [];
-    for (const a of articles.parse(JSON.parse(response.body)).slice(0, MAX_ITEMS)) {
+    for (const a of rows.slice(0, MAX_ITEMS)) {
       const title = clipText(a.title, 300);
       if (!title) continue;
       const published = a.published_timestamp ? new Date(a.published_timestamp) : null;
@@ -45,6 +47,7 @@ export const devTo: Adapter = {
         tags: ['dev-to', ...tags.filter(Boolean)].slice(0, 8),
       });
     }
-    return { notModified: false, items, etag: response.etag, lastModified: response.lastModified };
+    const { etag, lastModified } = response;
+    return { notModified: false, items, skipped, etag, lastModified };
   },
 };

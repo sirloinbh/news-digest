@@ -34,7 +34,14 @@ export type Http = {
 
 type FetchResult =
   | { notModified: true }
-  | { notModified: false; items: Item[]; etag: string | null; lastModified: string | null };
+  | {
+      notModified: false;
+      items: Item[];
+      /** Malformed entries that were left out (read-each.ts). */
+      skipped?: number;
+      etag: string | null;
+      lastModified: string | null;
+    };
 
 export type Adapter = {
   /** Lowercase kebab-case; the row id in `sources` and the queue name suffix. */
