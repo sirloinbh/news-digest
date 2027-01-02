@@ -5,17 +5,22 @@ import { clipText, stripTags } from '../text.js';
 import type { Adapter, Item } from '../types.js';
 import { DART_SOURCE_ID } from './dart.js';
 
-// Korean market news (#28): Hankyung and Maeil RSS (title and link only, docs/sources.md) and the Naver News search
+// Korean market news (#28): Yonhap and Maeil RSS (title and link only, docs/sources.md) and the Naver News search
 // API. Decided on #27: this app collects its own economy news; mock-trading keeps its own copy.
 //
 // Naver's terms (revised 2026-10-07) shape the Naver adapter: results are shown unmodified and linked to the original
-// article, nothing older than 21 days stays on a server (we keep 14), and results are never fed to an AI. The last rule
-// is why `AI_BLOCKED_SOURCES` exists: the summary job and the shared-ai tools skip every story that has a Naver article.
+// article, nothing older than 21 days stays on a server (we keep 14), and results are never fed to an AI. Yonhap forbids
+// the use of its news in an AI too (#212). That is why `AI_BLOCKED_SOURCES` exists: the summary job, the morning brief
+// and the shared-ai tools skip every story that has an article from one of them.
 
 const NAVER_SOURCE_ID = 'naver-news';
+const YONHAP_SOURCE_IDS = ['yonhap-economy', 'yonhap-market'] as const;
 
 /** Sources whose items must never reach shared-ai (summaries, tools). */
-export const AI_BLOCKED_SOURCES: readonly string[] = [NAVER_SOURCE_ID];
+export const AI_BLOCKED_SOURCES: readonly string[] = [NAVER_SOURCE_ID, ...YONHAP_SOURCE_IDS];
+
+/** Sources whose titles and links may be kept for a short time only, so nothing that stays may show them. */
+export const SHORT_KEPT_SOURCES: readonly string[] = [NAVER_SOURCE_ID];
 
 /** NAVER API HUB (Naver Cloud Platform): the Naver Developers search API moved here (#103). */
 const NAVER_ENDPOINT = 'https://naverapihub.apigw.ntruss.com/search/v1/news';
@@ -31,15 +36,15 @@ type Feed = { id: string; name: string; url: string; cron: string };
 /** Category feeds. Add one only after its row in docs/sources.md says Use or Use with conditions. */
 const ECONOMY_FEED_LIST: readonly Feed[] = [
   {
-    id: 'hankyung-economy',
-    name: 'Hankyung Economy',
-    url: 'https://www.hankyung.com/feed/economy',
+    id: YONHAP_SOURCE_IDS[0],
+    name: 'Yonhap Economy (연합뉴스)',
+    url: 'https://www.yna.co.kr/rss/economy.xml',
     cron: '10 * * * *',
   },
   {
-    id: 'hankyung-finance',
-    name: 'Hankyung Stocks',
-    url: 'https://www.hankyung.com/feed/finance',
+    id: YONHAP_SOURCE_IDS[1],
+    name: 'Yonhap Market (연합뉴스)',
+    url: 'https://www.yna.co.kr/rss/market.xml',
     cron: '12 * * * *',
   },
   {

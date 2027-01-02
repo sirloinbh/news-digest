@@ -1,5 +1,5 @@
 import { extractCveIds } from '../security-feeds/severity.js';
-import { AI_BLOCKED_SOURCES } from './sources/economy-news.js';
+import { AI_BLOCKED_SOURCES, SHORT_KEPT_SOURCES } from './sources/economy-news.js';
 import { urlKey } from './url.js';
 
 // Hotness and story grouping (#4). Pure functions: the database side is in stories.ts.
@@ -20,8 +20,9 @@ export type Ranked = {
 export type Story = {
   articles: Ranked[];
   /**
-   * The article whose title and link the story shows: the hottest one. An article from `AI_BLOCKED_SOURCES` leads only
-   * when there is no other: its row is deleted early (retention), and its title must not stay behind on the story.
+   * The article whose title and link the story shows: the hottest one. An article from `SHORT_KEPT_SOURCES` leads only
+   * when there is no other: its row is deleted early (retention), and its title must not stay behind on the story. One
+   * from `AI_BLOCKED_SOURCES` gives way too: once its row is gone, an AI may read the story with the title it has.
    */
   lead: Ranked;
   hotScore: number;
@@ -181,7 +182,9 @@ export function buildStories(articles: Ranked[], now: Date): Story[] {
     scored.sort((a, b) => b.hot - a.hot || a.article.id - b.article.id);
     const sourceCount = new Set(group.map((a) => a.sourceId)).size;
     const bonus = Math.min(SOURCE_BONUS_CAP, SOURCE_BONUS * (sourceCount - 1));
-    const lead = scored.find(({ article }) => !AI_BLOCKED_SOURCES.includes(article.sourceId));
+    const lead =
+      scored.find(({ article }) => !AI_BLOCKED_SOURCES.includes(article.sourceId)) ??
+      scored.find(({ article }) => !SHORT_KEPT_SOURCES.includes(article.sourceId));
     return {
       articles: group,
       lead: (lead ?? scored[0]).article,

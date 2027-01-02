@@ -121,7 +121,7 @@ async function ownDatabase(t: TestContext) {
       readFileSync(join(import.meta.dirname, '../../database/migrations', file), 'utf8'),
     );
   }
-  await pool.query("INSERT INTO sources (id, name) VALUES ('hankyung-economy', 'Hankyung')");
+  await pool.query("INSERT INTO sources (id, name) VALUES ('maeil-economy', 'Maeil')");
   return pool;
 }
 
@@ -131,7 +131,7 @@ async function addStory(pool: Pool, n: number, title: string, hot: number) {
     [title, `https://a.example/${n}`, hot],
   );
   await pool.query(
-    "INSERT INTO articles (source_id, url, url_key, title, story_id) VALUES ('hankyung-economy', $1, $2, $3, $4)",
+    "INSERT INTO articles (source_id, url, url_key, title, story_id) VALUES ('maeil-economy', $1, $2, $3, $4)",
     [`https://a.example/${n}`, `a.example/${n}`, title, story.rows[0].id],
   );
 }

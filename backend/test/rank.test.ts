@@ -118,16 +118,24 @@ test('a Naver article never leads a story that has another source, but its point
     url: 'https://e.example/rate',
     publishedAt: hoursAgo(1),
   });
-  const hankyung = article({
-    sourceId: 'hankyung-economy',
+  const maeil = article({
+    sourceId: 'maeil-economy',
     title: 'Base rate held',
     url: 'https://e.example/rate',
     publishedAt: hoursAgo(2),
   });
-  const [story] = buildStories([naver, hankyung], NOW);
-  assert.equal(story.lead.id, hankyung.id);
+  const [story] = buildStories([naver, maeil], NOW);
+  assert.equal(story.lead.id, maeil.id);
   assert.equal(story.hotScore, hotScore(naver, NOW) * 1.25);
   assert.equal(buildStories([naver], NOW)[0].lead.id, naver.id);
+  // Yonhap may not go to an AI, and it stays longer than Naver: it leads before Naver and after Maeil (#212).
+  const yonhap = article({
+    ...naver,
+    sourceId: 'yonhap-economy',
+    title: 'Base rate held (Yonhap)',
+  });
+  assert.equal(buildStories([naver, yonhap], NOW)[0].lead.id, yonhap.id);
+  assert.equal(buildStories([naver, yonhap, maeil], NOW)[0].lead.id, maeil.id);
 });
 
 test('a repeated headline weeks apart stays two stories', () => {

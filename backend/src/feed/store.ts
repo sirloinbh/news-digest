@@ -1,4 +1,4 @@
-import { AI_BLOCKED_SOURCES } from '../collect/sources/economy-news.js';
+import { AI_BLOCKED_SOURCES, SHORT_KEPT_SOURCES } from '../collect/sources/economy-news.js';
 import { WINDOW_DAYS } from '../collect/stories.js';
 import { readHeldWords } from '../economy/holdings.js';
 import type { Db } from '../routes/shared.js';
@@ -33,7 +33,7 @@ export type FeedQuery = {
   /** The result goes to an AI (shared-ai tools): stories with an article from `AI_BLOCKED_SOURCES` are left out. */
   forAi?: boolean;
   /**
-   * The result is stored for good (the briefing): stories known only from `AI_BLOCKED_SOURCES` are left out, because
+   * The result is stored for good (the briefing): stories known only from `SHORT_KEPT_SOURCES` are left out, because
    * their title and link may be kept for a short time only. With another source the story shows that source's title and
    * link (rank.ts `lead`), so it stays.
    */
@@ -98,7 +98,7 @@ function listConditions(
   }
   if (query.toKeep) {
     where.push(
-      `EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id <> ALL(${add([...AI_BLOCKED_SOURCES])}::text[]))`,
+      `EXISTS (SELECT 1 FROM articles a WHERE a.story_id = s.id AND a.source_id <> ALL(${add([...SHORT_KEPT_SOURCES])}::text[]))`,
     );
   }
   if (query.freshOnly) where.push(FRESH);

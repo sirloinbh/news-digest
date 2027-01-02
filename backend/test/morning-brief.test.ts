@@ -49,7 +49,7 @@ async function ownDatabase(t: TestContext) {
     );
   await pool.query(
     `INSERT INTO sources (id, name) VALUES ('hacker-news', 'Hacker News'), ('cisa-kev', 'CISA KEV'),
-       ('naver-news', 'Naver'), ('hankyung-economy', 'Hankyung')`,
+       ('naver-news', 'Naver'), ('maeil-economy', 'Maeil')`,
   );
   return pool;
 }
@@ -101,7 +101,7 @@ test('the brief is written once a day from fresh stories, without the blocked so
   await addStory(pool, 'Rust 2', ['hacker-news'], 9);
   await addStory(pool, 'CVE one', ['cisa-kev', 'hacker-news'], 8);
   await addStory(pool, 'Rates only on Naver', ['naver-news'], 7);
-  await addStory(pool, 'Rates on both', ['naver-news', 'hankyung-economy'], 6);
+  await addStory(pool, 'Rates on both', ['naver-news', 'maeil-economy'], 6);
   await addStory(pool, 'Old news', ['hacker-news'], 5);
   await pool.query(
     "UPDATE stories SET first_seen_at = now() - interval '3 days' WHERE title = 'Old news'",

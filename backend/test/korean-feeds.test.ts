@@ -79,7 +79,7 @@ test('a 304 passes through and a page that is not a feed is an error', async () 
     { notModified: true },
   );
   await assert.rejects(
-    () => adapter('woowahan').fetch(serve('<html><body>nope</body></html>'), none),
+    () => adapter('line-engineering').fetch(serve('<html><body>nope</body></html>'), none),
     /Not an RSS or Atom feed/,
   );
 });
@@ -93,6 +93,6 @@ test('the feed list is on, with unique ids and https endpoints', () => {
   }
   assert.deepEqual(
     KOREAN_FEEDS.map((f) => f.id),
-    ['geeknews', 'toss-tech', 'naver-d2', 'woowahan', 'line-engineering'],
+    ['geeknews', 'toss-tech', 'naver-d2', 'line-engineering'],
   );
 });
