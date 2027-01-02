@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 
 import { Pool } from 'pg';
 
+import { pickStories } from '../src/ai/morning-brief.js';
 import { summarizeTop } from '../src/ai/summaries.js';
 import { makeBriefing, readBriefing } from '../src/briefing/store.js';
 import { collectQueue } from '../src/collect/queue.js';
@@ -28,24 +29,24 @@ const none = { etag: null, lastModified: null };
 const quiet = () => undefined;
 const job = { id: '1', queue: 'q', attempt: 1, requestId: null };
 
-const HANKYUNG = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0"><channel><title>한국경제</title>
+const YONHAP = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>연합뉴스</title>
   <item>
     <title><![CDATA[코스피 장 초반 상승 [분석+]]]></title>
-    <link><![CDATA[https://www.hankyung.com/article/2026120300001]]></link>
+    <link><![CDATA[https://www.yna.co.kr/view/AKR20261203000100002]]></link>
     <pubDate>Fri, 04 Dec 2026 07:00:16 +0900</pubDate>
     <description><![CDATA[FULL TEXT THAT MUST NOT BE KEPT]]></description>
   </item>
 </channel></rss>`;
 
-test('the Hankyung and Maeil feeds give title, link and date tagged economy, and no body', async () => {
+test('the Yonhap and Maeil feeds give title, link and date tagged economy, and no body', async () => {
   assert.deepEqual(
     ECONOMY_FEEDS.map((feed) => feed.id),
-    ['hankyung-economy', 'hankyung-finance', 'maeil-economy', 'maeil-stock'],
+    ['yonhap-economy', 'yonhap-market', 'maeil-economy', 'maeil-stock'],
   );
   const feed = ECONOMY_FEEDS[0];
   const http: Http = {
-    get: () => Promise.resolve({ status: 200, body: HANKYUNG, etag: '"e"', lastModified: null }),
+    get: () => Promise.resolve({ status: 200, body: YONHAP, etag: '"e"', lastModified: null }),
   };
   const result = await feed.fetch(http, none);
   assert.equal(result.notModified, false);
@@ -53,7 +54,7 @@ test('the Hankyung and Maeil feeds give title, link and date tagged economy, and
   assert.equal(result.etag, '"e"');
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].title, '코스피 장 초반 상승 [분석+]');
-  assert.equal(result.items[0].url, 'https://www.hankyung.com/article/2026120300001');
+  assert.equal(result.items[0].url, 'https://www.yna.co.kr/view/AKR20261203000100002');
   assert.deepEqual(result.items[0].tags, ['economy']);
   assert.ok(!JSON.stringify(result.items[0]).includes('FULL TEXT'));
   const again = await feed.fetch(
@@ -63,10 +64,10 @@ test('the Hankyung and Maeil feeds give title, link and date tagged economy, and
   assert.deepEqual(again, { notModified: true });
 });
 
-test('every economy source is listed under the economy topic, and Naver is blocked for AI', () => {
+test('every economy source is listed under the economy topic, and Naver and Yonhap are blocked for AI', () => {
   for (const feed of ECONOMY_FEEDS) assert.ok(ECONOMY_SOURCES.includes(feed.id));
   assert.ok(ECONOMY_SOURCES.includes('naver-news'));
-  assert.deepEqual(AI_BLOCKED_SOURCES, ['naver-news']);
+  assert.deepEqual(AI_BLOCKED_SOURCES, ['naver-news', 'yonhap-economy', 'yonhap-market']);
 });
 
 test('plainTitle removes the query tags and decodes the entities once', () => {
@@ -177,7 +178,7 @@ async function ownDatabase(t: TestContext) {
     );
   }
   await pool.query(
-    "INSERT INTO sources (id, name) VALUES ('naver-news', 'Naver'), ('hankyung-economy', 'Hankyung')",
+    "INSERT INTO sources (id, name) VALUES ('naver-news', 'Naver'), ('maeil-economy', 'Maeil'), ('yonhap-economy', 'Yonhap')",
   );
   return pool;
 }
@@ -197,7 +198,7 @@ test('Naver stories show in the economy tab but never go to the summary job or t
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
   await addStory(pool, 1, 'naver-news', 9);
-  await addStory(pool, 2, 'hankyung-economy', 8);
+  await addStory(pool, 2, 'maeil-economy', 8);
   const query = {
     topic: 'economy' as const,
     q: '',
@@ -229,12 +230,28 @@ test('Naver stories show in the economy tab but never go to the summary job or t
   assert.equal(result.made, 1);
 });
 
+test('a Yonhap story goes into the stored briefing, and never to an AI', async (t) => {
+  if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
+  const pool = await ownDatabase(t);
+  await addStory(pool, 1, 'yonhap-economy', 9);
+  await addStory(pool, 2, 'maeil-economy', 8);
+  const { topics } = await makeBriefing(pool);
+  assert.deepEqual(
+    topics.economy.map((story) => story.title),
+    ['Story 1', 'Story 2'],
+  );
+  assert.deepEqual(
+    (await pickStories(pool)).map(({ story }) => story.title),
+    ['Story 2'],
+  );
+});
+
 test('Naver articles older than the retention are deleted after a run, other sources keep theirs', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
   await addStory(pool, 1, 'naver-news', 1);
   await addStory(pool, 2, 'naver-news', 1);
-  await addStory(pool, 3, 'hankyung-economy', 1);
+  await addStory(pool, 3, 'maeil-economy', 1);
   await pool.query(
     "UPDATE articles SET first_seen_at = now() - interval '15 days' WHERE url IN ('https://a.example/1', 'https://a.example/3')",
   );
@@ -254,7 +271,7 @@ test('Naver articles older than the retention are deleted after a run, other sou
   assert.equal(stories.rowCount, 2);
 });
 
-test('a link stored by Naver and then by Hankyung shows both sources and outlives the Naver retention', async (t) => {
+test('a link stored by Naver and then by Maeil shows both sources and outlives the Naver retention', async (t) => {
   if (!process.env.TEST_DATABASE_URL) return t.skip('TEST_DATABASE_URL is not set');
   const pool = await ownDatabase(t);
   const item = (title: string) => ({
@@ -267,7 +284,7 @@ test('a link stored by Naver and then by Hankyung shows both sources and outlive
     tags: [],
   });
   await saveItems(pool, 'naver-news', [item('Base rate held (Naver copy)')]);
-  await saveItems(pool, 'hankyung-economy', [item('Base rate held')]);
+  await saveItems(pool, 'maeil-economy', [item('Base rate held')]);
   await refreshStories(pool);
   const query = {
     topic: 'economy' as const,
@@ -279,7 +296,7 @@ test('a link stored by Naver and then by Hankyung shows both sources and outlive
   };
   const both = await listFeed(pool, query);
   assert.equal(both.length, 1);
-  assert.deepEqual(both[0].sources, ['Hankyung', 'Naver']);
+  assert.deepEqual(both[0].sources, ['Maeil', 'Naver']);
   assert.equal(both[0].title, 'Base rate held');
   // Naver's terms: the story stays away from the AI tools while it has a Naver article.
   assert.deepEqual(await listFeed(pool, { ...query, forAi: true }), []);
@@ -292,7 +309,7 @@ test('a link stored by Naver and then by Hankyung shows both sources and outlive
   const queue = collectQueue(pool, naverNews({ clientId: 'a', clientSecret: 'b' }), http, quiet);
   await queue.handler({}, job);
   const left = await pool.query<{ source_id: string }>('SELECT source_id FROM articles');
-  assert.deepEqual(left.rows, [{ source_id: 'hankyung-economy' }]);
+  assert.deepEqual(left.rows, [{ source_id: 'maeil-economy' }]);
   const [story] = await listFeed(pool, { ...query, forAi: true });
   assert.equal(story.title, 'Base rate held');
   assert.equal(story.sources.length, 1);
@@ -314,7 +331,7 @@ test('a stored briefing never holds a Naver title or link, before or after the r
     item('https://n.news.naver.com/only', 'Only Naver has this one', 100),
     item('https://a.example/rate', 'Base rate held (Naver copy)', 90),
   ]);
-  await saveItems(pool, 'hankyung-economy', [
+  await saveItems(pool, 'maeil-economy', [
     item('https://a.example/rate', 'Base rate held', 1),
     item('https://a.example/won', 'Won gains against the dollar', 1),
   ]);

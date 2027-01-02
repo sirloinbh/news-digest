@@ -112,7 +112,7 @@ const career = process.env.AI_SERVICE_TOKEN
     })
   : undefined;
 // Naver's news search needs the app's own Client-Id and Secret (a user step, SSM /sirloinbh/shared/naver-client-*). Without
-// both there is no Naver collector; the Hankyung and Maeil feeds need no key.
+// both there is no Naver collector; the Yonhap and Maeil feeds need no key.
 const naverAdapters =
   process.env.NAVER_CLIENT_ID && process.env.NAVER_CLIENT_SECRET
     ? [

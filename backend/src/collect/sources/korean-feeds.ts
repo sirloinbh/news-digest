@@ -2,7 +2,7 @@ import { parseFeed } from '../rss.js';
 import type { Adapter } from '../types.js';
 
 // GeekNews and the Korean company tech blogs, from their RSS or Atom feeds. Every row in docs/sources.md says Use with
-// conditions: title, link, author, date and category only (`parseFeed` never keeps a body, so Toss's and Woowahan's
+// conditions: title, link, author, date and category only (`parseFeed` never keeps a body, so Toss's
 // `content:encoded` is dropped), our User-Agent, ETag and If-Modified-Since. GeekNews' feed has no points, so its
 // items rank by freshness and by being carried by other sources.
 
@@ -30,13 +30,6 @@ export const KOREAN_FEEDS: readonly Feed[] = [
     url: 'https://d2.naver.com/d2.atom',
     cron: '25 */3 * * *',
     tags: ['naver', 'korean'],
-  },
-  {
-    id: 'woowahan',
-    name: 'Woowahan Tech',
-    url: 'https://techblog.woowahan.com/feed/',
-    cron: '35 */3 * * *',
-    tags: ['woowahan', 'korean'],
   },
   {
     id: 'line-engineering',
